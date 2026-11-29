@@ -57,9 +57,10 @@ export function categoryProgress(races: Activity[], cat: RaceCategory): Category
     .filter((r) => raceCategory(r) === cat && raceTime(r) > 0)
     .toSorted((a, b) => a.startLocal.localeCompare(b.startLocal));
   if (!inCat.length) return undefined;
-  const best = inCat.reduce((a, b) => (raceTime(b) < raceTime(a) ? b : a));
+  const fastest = (xs: Activity[]) => xs.reduce((a, b) => (raceTime(b) < raceTime(a) ? b : a), xs[0]);
+  const best = fastest(inCat);
   const before = inCat.filter((r) => r.startLocal < best.startLocal);
-  const previousBest = before.length ? before.reduce((a, b) => (raceTime(b) < raceTime(a) ? b : a)) : undefined;
+  const previousBest = before.length ? fastest(before) : undefined;
   return {
     best,
     previousBest,
