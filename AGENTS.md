@@ -399,6 +399,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - `/competiciones`: `eventType=race` de todo el historial, por años (la API puede ignorar el filtro: también se
   filtra por `eventTypeKey === 'race'` en `getRaces`); mejor marca de 5K, 10K, media y
   maratón con trofeo; etiquetas por distancia (maratón > media > 10K > 5K).
+  - Marcas por distancia (`categoryProgress`): la mejor, cuánto bajaste respecto a la mejor que tenías antes ("↑ 1:12
+    menos que tu marca anterior (oct 2024)") o "Tu primera marca en esta distancia", y enlace a sus competiciones.
+    Filtro de la tabla por distancia (`?distancia=5k|10k|media|maraton`).
   - Tiempos y ritmos sobre el **tiempo total** (`elapsedDuration`, con pausas), como Strava.
   - Cada carrera frente a tu forma, en palabras (`formVerdict`): "↑ por encima", "≈ en línea" (±1 de VDOT) o
     "↓ por debajo de tu forma", con el VDOT de la marca frente al VO2máx estimado de las 4 semanas previas debajo

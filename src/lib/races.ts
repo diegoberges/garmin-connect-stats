@@ -33,3 +33,37 @@ export function bestRaceIds(races: Activity[]): Set<number> {
   }
   return new Set([...best.values()].map((r) => r.id));
 }
+
+/** Distancia estándar en la URL (?distancia=10k) y su categoría. */
+export const CATEGORY_SLUG: Record<Exclude<RaceCategory, 'Otra'>, string> = {
+  '5K': '5k',
+  '10K': '10k',
+  Media: 'media',
+  Maratón: 'maraton',
+};
+
+export interface CategoryProgress {
+  best: Activity;
+  /** la mejor marca que tenías antes de la actual (si la había) */
+  previousBest?: Activity;
+  /** segundos que bajaste respecto a esa marca anterior */
+  improvementS?: number;
+  count: number;
+}
+
+/** Tu mejor marca en una distancia y cuánto bajaste respecto a la mejor que tenías antes de conseguirla. */
+export function categoryProgress(races: Activity[], cat: RaceCategory): CategoryProgress | undefined {
+  const inCat = races
+    .filter((r) => raceCategory(r) === cat && raceTime(r) > 0)
+    .toSorted((a, b) => a.startLocal.localeCompare(b.startLocal));
+  if (!inCat.length) return undefined;
+  const best = inCat.reduce((a, b) => (raceTime(b) < raceTime(a) ? b : a));
+  const before = inCat.filter((r) => r.startLocal < best.startLocal);
+  const previousBest = before.length ? before.reduce((a, b) => (raceTime(b) < raceTime(a) ? b : a)) : undefined;
+  return {
+    best,
+    previousBest,
+    improvementS: previousBest ? raceTime(previousBest) - raceTime(best) : undefined,
+    count: inCat.length,
+  };
+}
