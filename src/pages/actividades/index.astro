@@ -11,9 +11,17 @@ import Pagination from '../../components/Pagination.astro';
 import { clientFor, getActivities, type Activity } from '../../lib/garmin';
 import { addDays, isoDate, weekStart } from '../../lib/dates';
 import { totals, weeklyTotals } from '../../lib/stats';
-import { hasDistance, kindOf, speedLabel, speedUnit, speedValue, type ActivityKind } from '../../lib/activity-kinds';
+import {
+  hasDistance,
+  kindOf,
+  speedLabel,
+  speedUnit,
+  speedValue,
+  typeSlots,
+  type ActivityKind,
+} from '../../lib/activity-kinds';
 import { activityLabel, duration, hoursMinutes, int, km, pace, shortDate, speed } from '../../lib/format';
-import type { ChartSpec, ColorSlot } from '../../lib/chart-spec';
+import type { ChartSpec } from '../../lib/chart-spec';
 
 const WEEK_OPTIONS = [
   { value: 4, label: '4 sem' },
@@ -136,18 +144,19 @@ if (distanceBased) {
   const top = types.slice(0, types.length > 4 ? 3 : 4).map(([k]) => k);
   const groups = isAll ? [...top, ...(types.length > top.length ? ['__otras'] : [])] : [tipo];
   const weekIndex = new Map(weekly.map((w, i) => [w.week, i]));
+  const slots = typeSlots(groups);
   weeklySpec = {
     type: 'bar',
     stacked: groups.length > 1,
     categories: weekCats,
-    series: groups.map((g, i) => {
+    series: groups.map((g) => {
       const data = weekly.map(() => 0);
       for (const a of activities) {
         const inGroup = g === '__otras' ? !top.includes(a.typeKey) : a.typeKey === g;
         const idx = weekIndex.get(weekStart(a.date));
         if (inGroup && idx !== undefined) data[idx] += a.movingS;
       }
-      return { name: g === '__otras' ? 'Otras' : activityLabel(g), data, color: (i + 1) as ColorSlot };
+      return { name: g === '__otras' ? 'Otras' : activityLabel(g), data, color: slots.get(g) };
     }),
     format: 'hm',
   };

@@ -4,6 +4,7 @@
  * cómo reparto la intensidad, volumen de carrera, mejores marcas y VO2máx.
  * Criterios y fuentes: reports/Métricas de salud y rendimiento.md (fase 2).
  */
+import { OTHERS_KEY, typeSlots } from '../lib/activity-kinds';
 import Base from '../layouts/Base.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
 import PageIndex from '../components/PageIndex.astro';
@@ -250,15 +251,16 @@ const ranked = [...typeTotals.entries()].sort((a, b) => b[1] - a[1]).map(([t]) =
 const topTypes = ranked.slice(0, ranked.length > 4 ? 3 : 4);
 const hasOthers = ranked.length > topTypes.length;
 const weekCats = shownWeeks.map((w) => shortDate(w.week));
+const loadSlots = typeSlots([...topTypes, ...(hasOthers ? [OTHERS_KEY] : [])]);
 const loadSpec: ChartSpec = {
   type: 'bar',
   stacked: true,
   categories: weekCats,
   series: [
-    ...topTypes.map((t, i) => ({
+    ...topTypes.map((t) => ({
       name: activityLabel(t),
       data: shownWeeks.map((w) => Math.round(w.byType[t] ?? 0)),
-      color: (i + 1) as ColorSlot,
+      color: loadSlots.get(t),
     })),
     ...(hasOthers
       ? [
@@ -271,7 +273,7 @@ const loadSpec: ChartSpec = {
                   .reduce((a, [, l]) => a + l, 0),
               ),
             ),
-            color: 4 as ColorSlot,
+            color: loadSlots.get(OTHERS_KEY),
           },
         ]
       : []),
@@ -541,6 +543,12 @@ const fitnessBefore = todayPoints.at(-43)?.fitness;
 const fitnessRaw = nowP?.formPct !== undefined ? relChange(nowP.fitness, fitnessBefore) : undefined;
 const fitnessTrend = fitnessRaw === undefined ? undefined : Math.round(fitnessRaw);
 const yearRecords = recordsThisYear(recordRows);
+/** Más de +200 % (partías de casi cero) se lee mejor con el valor de partida que con un porcentaje enorme */
+function fitnessChangeText(pct: number | undefined, before: number | undefined): string {
+  if (pct === undefined) return 'calibrando';
+  if (pct > 200 && before !== undefined) return `desde ${int(before)} hace 6 semanas`;
+  return `${signed(pct, 0)} % en 6 semanas`;
+}
 const signed = (x: number, digits = 1) => `${x >= 0 ? '+' : '−'}${km(Math.abs(x), digits)}`;
 interface ProgressItem {
   label: string;
@@ -585,7 +593,7 @@ if (nowP?.formPct !== undefined) {
   progressItems.push({
     label: 'Forma física (carga)',
     value: int(nowP.fitness),
-    change: fitnessTrend === undefined ? 'calibrando' : `${signed(fitnessTrend, 0)} % en 6 semanas`,
+    change: fitnessChangeText(fitnessTrend, fitnessBefore),
     dir: trendDir(fitnessTrend, PROGRESS_THRESHOLDS.fitnessPct),
     href: '#carga',
   });
@@ -930,7 +938,7 @@ const ZONE_TONE: Record<FormZone, string> = {
                       <td
                         class:list={[
                           'py-2 text-right font-semibold whitespace-nowrap',
-                          d.pct < 5 ? 'text-green-400' : d.pct < 10 ? 'text-amber-400' : 'text-red-400',
+                          d.pct < 5 ? 'text-green-400' : d.pct < 10 ? 'text-amber-300' : 'text-red-400',
                         ]}
                       >
                         {d.pct >= 0 ? '' : '−'}
