@@ -53,7 +53,7 @@ const redirectTo = Astro.url.pathname + Astro.url.search;
   <button
     id="profile-toggle"
     type="button"
-    class="flex items-center gap-2 rounded-lg py-1 pr-2 pl-1 text-sm font-medium hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+    class="flex items-center gap-2 rounded-lg py-1 pr-2 pl-1 text-sm font-medium hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
     aria-haspopup="dialog"
     aria-expanded="false"
     aria-controls="profile-menu"
@@ -168,11 +168,11 @@ const redirectTo = Astro.url.pathname + Astro.url.search;
             spellcheck="false"
             required
             placeholder={key ? 'Key nueva para reemplazarla' : 'Personal API Key'}
-            class="block w-full min-w-0 rounded-lg border p-2 text-base sm:text-sm shadow-xs placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50 text-foreground border-input bg-input/30"
+            class="block w-full min-w-0 rounded-lg border p-2 text-base sm:text-sm shadow-xs placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30"
           >
           <button
             type="submit"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
           >
             Guardar
           </button>
@@ -203,7 +203,7 @@ const redirectTo = Astro.url.pathname + Astro.url.search;
             Sexo (para comparar tu VO2máx con tu grupo de edad y para la carga)
             <select
               name="sex"
-              class="mt-1 block w-full rounded-lg border p-2 text-base sm:text-sm shadow-xs focus:border-ring focus:ring-[3px] focus:ring-ring/50 text-foreground border-input bg-input/30"
+              class="mt-1 block w-full rounded-lg border p-2 text-base sm:text-sm shadow-xs focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30"
             >
               <option value="" selected={!sex}>Sin indicar</option>
               <option value="male" selected={sex === 'male'}>Hombre</option>
@@ -219,7 +219,7 @@ const redirectTo = Astro.url.pathname + Astro.url.search;
               autocomplete="off"
               value={heightCm ?? ''}
               placeholder="175"
-              class="mt-1 block w-full rounded-lg border p-2 text-base sm:text-sm shadow-xs focus:border-ring focus:ring-[3px] focus:ring-ring/50 text-foreground border-input bg-input/30 text-right tabular-nums placeholder:text-muted-foreground"
+              class="mt-1 block w-full rounded-lg border p-2 text-base sm:text-sm shadow-xs focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30 text-right tabular-nums placeholder:text-muted-foreground"
             >
           </label>
           <div class="col-span-2 flex justify-end">
@@ -262,7 +262,7 @@ const redirectTo = Astro.url.pathname + Astro.url.search;
                   value={savedAlert[f.key]?.toString().replace('.', ',') ?? ''}
                   placeholder={f.placeholder}
                   aria-describedby={`alert-${f.key}-range`}
-                  class="w-16 rounded-lg border p-1.5 text-right text-base tabular-nums sm:text-sm shadow-xs placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/50 text-foreground border-input bg-input/30"
+                  class="w-16 rounded-lg border p-1.5 text-right text-base tabular-nums sm:text-sm shadow-xs placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30"
                 >
                 <span class="w-7 text-muted-foreground">{f.unit}</span>
                 <span id={`alert-${f.key}-range`} class="sr-only">

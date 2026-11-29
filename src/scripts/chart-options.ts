@@ -14,6 +14,8 @@ export interface ChartEnv {
   viewportWidth: number;
   /** puntero táctil (pointer: coarse) */
   coarse?: boolean;
+  /** nombre accesible de la gráfica (su aria-label), que ApexCharts usa como descripción */
+  label?: string;
 }
 
 type Band = NonNullable<ChartSpec['band']>;
@@ -362,6 +364,9 @@ export function buildOptions(spec: ChartSpec, env: ChartEnv): Options {
       fontFamily: 'inherit',
       locales: [ES_LOCALE],
       defaultLocale: 'es',
+      // La gráfica es una figura con nombre propio y su tabla en "Ver datos": sin la navegación por teclado de
+      // ApexCharts (eran decenas de paradas del tabulador por página) y con la descripción en español
+      accessibility: { enabled: true, description: env.label, keyboard: { enabled: false } },
       foreColor: env.css('--viz-muted'),
       background: 'transparent',
       animations: { enabled: false },

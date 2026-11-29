@@ -14,6 +14,7 @@ import { isoDate } from '../lib/dates';
 import {
   dataIssues,
   DUP_DISTANCE,
+  DUP_DURATION,
   DUP_START_S,
   garminActivityUrl,
   ISSUE_ACTIONS,
@@ -76,7 +77,8 @@ const affected = new Set(issues.map((i) => i.activity.id)).size;
     <ul class="max-w-prose list-disc space-y-1 pl-5 text-xs text-muted-foreground">
       <li>
         <b class="text-foreground">Posible duplicada</b>: mismo deporte, empieza a menos de {DUP_START_S / 60} min de
-        otra y la distancia difiere menos de un {DUP_DISTANCE * 100} %.
+        otra y la distancia difiere menos de un {DUP_DISTANCE * 100} %; sin distancia (fuerza y otras en sala), la
+        duración difiere menos de un {DUP_DURATION * 100} %.
       </li>
       <li>
         <b class="text-foreground">Posible error de GPS</b>: velocidad media por encima de lo creíble (a pie
@@ -175,15 +177,40 @@ const affected = new Set(issues.map((i) => i.activity.id)).size;
                     </p>
                     <p class="mt-1 text-xs text-muted-foreground">
                       {ISSUE_ACTIONS[i.kind]}{' '}
-                      <a
-                        href={garminActivityUrl(i.activity.id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                        data-no-loading
-                      >
-                        Abrir en Garmin ↗<span class="sr-only"> (se abre en otra pestaña)</span>
-                      </a>
+                      {i.other ? (
+                        <>
+                          Abrir en Garmin:{' '}
+                          <a
+                            href={garminActivityUrl(i.activity.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                            data-no-loading
+                          >
+                            esta, {time(i.activity)} ↗<span class="sr-only"> (se abre en otra pestaña)</span>
+                          </a>
+                          {' · '}
+                          <a
+                            href={garminActivityUrl(i.other.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                            data-no-loading
+                          >
+                            la otra, {time(i.other)} ↗<span class="sr-only"> (se abre en otra pestaña)</span>
+                          </a>
+                        </>
+                      ) : (
+                        <a
+                          href={garminActivityUrl(i.activity.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                          data-no-loading
+                        >
+                          Abrir en Garmin ↗<span class="sr-only"> (se abre en otra pestaña)</span>
+                        </a>
+                      )}
                     </p>
                   </td>
                 </tr>

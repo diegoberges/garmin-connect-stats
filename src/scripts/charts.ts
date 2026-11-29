@@ -17,6 +17,7 @@ const envFor = (el: HTMLElement): ChartEnv => ({
   width: el.clientWidth || window.innerWidth,
   viewportWidth: window.innerWidth,
   coarse: matchMedia('(pointer: coarse)').matches,
+  label: el.getAttribute('aria-label') ?? undefined,
 });
 
 /** Quita a un elemento de la leyenda su papel de botón (role, tabindex y la etiqueta de "pulsa para alternar"). */

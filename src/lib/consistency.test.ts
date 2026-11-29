@@ -96,6 +96,37 @@ describe('calidad de datos', () => {
   });
 });
 
+describe('calidad de datos: duplicadas sin distancia (fuerza)', () => {
+  const strength = (time: string, durationS: number) =>
+    act('2026-11-05', {
+      typeKey: 'strength_training',
+      distanceKm: 0,
+      durationS,
+      movingS: durationS,
+      startLocal: `2026-11-05 ${time}`,
+    });
+  it('dos de fuerza a la vez y con la misma duración: duplicada, con la duración en el detalle', () => {
+    const issues = dataIssues([strength('18:00:00', 2700), strength('18:02:00', 2640)]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].kind).toBe('duplicate');
+    expect(issues[0].detail).toMatch(/con 44 min frente a 45 min \(umbral: 5 min y 10 % de duración\)/);
+  });
+  it('dos de fuerza seguidas pero con duraciones muy distintas: no se avisa', () => {
+    expect(dataIssues([strength('18:00:00', 600), strength('18:03:00', 2700)])).toHaveLength(0);
+  });
+  it('yoga y natación a la vez no son del mismo deporte', () => {
+    const o = (typeKey: string, t: string) =>
+      act('2026-11-05', { typeKey, distanceKm: 0, durationS: 2700, startLocal: `2026-11-05 ${t}` });
+    expect(dataIssues([o('yoga', '18:00:00'), o('lap_swimming', '18:01:00')])).toHaveLength(0);
+    expect(dataIssues([o('yoga', '18:00:00'), o('yoga', '18:01:00')])).toHaveLength(1);
+  });
+  it('fuerza y carrera a la vez no son duplicadas, ni la fuerza sin km es un error de GPS', () => {
+    expect(
+      dataIssues([strength('18:00:00', 2700), act('2026-11-05', { startLocal: '2026-11-05 18:01:00' })]),
+    ).toHaveLength(0);
+  });
+});
+
 describe('calidad de datos: detalle con la medida y el umbral', () => {
   it('cada aviso dice la medida frente a su umbral', async () => {
     const { dataIssues, ISSUE_ACTIONS, garminActivityUrl } = await import('./data-quality');

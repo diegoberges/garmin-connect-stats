@@ -38,10 +38,9 @@ const hasData = spec.series.some((s) => s.data.some((v) => v !== null && v !== u
   )}
   {subtitle && <p class="mt-1.5 max-w-[80ch] text-sm text-muted-foreground">{subtitle}</p>}
   {hasData ? (
-    <div
+    <figure
       class="mt-2 w-full min-w-0"
       data-chart={JSON.stringify(spec)}
-      role="img"
       aria-label={title}
       style={`min-height:${spec.height ?? 260}px`}
     />

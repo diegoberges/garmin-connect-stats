@@ -26,6 +26,8 @@ export interface DataIssue {
 
 export const DUP_START_S = 5 * 60;
 export const DUP_DISTANCE = 0.05;
+/** Sin distancia (fuerza, yoga…): la duración total no puede diferir más de un 10 % */
+export const DUP_DURATION = 0.1;
 /** Velocidad máxima creíble (km/h) por grupo de deporte. */
 export const MAX_KMH: Record<string, number> = { run: 25, walk: 12, cycling: 80 };
 export const ZERO_DISTANCE_MIN = 10;
@@ -46,6 +48,13 @@ const INDOOR = /treadmill|indoor|virtual|trainer|elliptical/;
 
 const startSeconds = (a: Activity) => Date.parse(a.startLocal.replace(' ', 'T')) / 1000;
 
+/** Mismo deporte: misma familia (carrera, caminata, ciclismo, fuerza); en el resto (yoga, natación, pádel…), el mismo tipo. */
+function sameSport(a: Activity, b: Activity): boolean {
+  const group = sportGroup(a.typeKey);
+  if (group !== sportGroup(b.typeKey)) return false;
+  return group !== 'other' || a.typeKey === b.typeKey;
+}
+
 function duplicates(activities: Activity[]): DataIssue[] {
   const sorted = activities.toSorted((a, b) => a.startLocal.localeCompare(b.startLocal));
   const out: DataIssue[] = [];
@@ -53,21 +62,21 @@ function duplicates(activities: Activity[]): DataIssue[] {
     const a = sorted[i];
     for (let j = i - 1; j >= 0 && startSeconds(a) - startSeconds(sorted[j]) <= DUP_START_S; j--) {
       const b = sorted[j];
-      if (sportGroup(a.typeKey) !== sportGroup(b.typeKey)) continue;
+      if (!sameSport(a, b)) continue;
       const maxKm = Math.max(a.distanceKm, b.distanceKm);
+      // Con distancia se compara la distancia; sin ella (fuerza y otras en sala), la duración
+      const maxS = Math.max(a.durationS, b.durationS);
       if (maxKm > 0 && Math.abs(a.distanceKm - b.distanceKm) / maxKm > DUP_DISTANCE) continue;
+      if (maxKm === 0 && maxS > 0 && Math.abs(a.durationS - b.durationS) / maxS > DUP_DURATION) continue;
       const gapMin = Math.round((startSeconds(a) - startSeconds(b)) / 60);
       const km = (x: number) => `${dec(x)} km`;
-      out.push({
-        activity: a,
-        other: b,
-        kind: 'duplicate',
-        detail:
-          `Empieza ${gapMin ? `${gapMin} min después que` : 'a la vez que'} otra del mismo deporte` +
-          (maxKm > 0
-            ? `, con ${km(a.distanceKm)} frente a ${km(b.distanceKm)} (umbral: 5 min y 5 %)`
-            : ' (umbral: 5 min)'),
-      });
+      const min = (s: number) => `${Math.round(s / 60)} min`;
+      const start = `Empieza ${gapMin ? `${gapMin} min después que` : 'a la vez que'} otra del mismo deporte`;
+      const measure =
+        maxKm > 0
+          ? `, con ${km(a.distanceKm)} frente a ${km(b.distanceKm)} (umbral: ${DUP_START_S / 60} min y ${DUP_DISTANCE * 100} %)`
+          : `, con ${min(a.durationS)} frente a ${min(b.durationS)} (umbral: ${DUP_START_S / 60} min y ${DUP_DURATION * 100} % de duración)`;
+      out.push({ activity: a, other: b, kind: 'duplicate', detail: start + measure });
       break;
     }
   }

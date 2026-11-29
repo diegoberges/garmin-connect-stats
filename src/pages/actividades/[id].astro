@@ -646,10 +646,9 @@ const label = 'type-label';
               {charts.map((c) => (
                 <div class="py-2 first:pt-0">
                   <p class="mb-1 text-sm text-muted-foreground">{c.title}</p>
-                  <div
+                  <figure
                     class="w-full min-w-0"
                     data-chart={JSON.stringify(c.spec)}
-                    role="img"
                     aria-label={c.title}
                     style={`min-height:${c.spec.height}px`}
                   />
@@ -893,10 +892,9 @@ const label = 'type-label';
               Mismo deporte, salida a menos de 250 m y distancia parecida (±5 %).
             </p>
             {routeSpec && (
-              <div
+              <figure
                 class="mt-3 w-full min-w-0"
                 data-chart={JSON.stringify(routeSpec)}
-                role="img"
                 aria-label={`${cycling ? 'Velocidad' : 'Ritmo'} en cada vez que hiciste esta ruta`}
                 style="min-height:200px"
               />

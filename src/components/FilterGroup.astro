@@ -24,7 +24,7 @@ const { items, label, size = 'md', class: className } = Astro.props;
       aria-current={o.active ? 'true' : undefined}
       class:list={[
         'inline-flex items-center border font-medium whitespace-nowrap tabular-nums transition-colors',
-        'focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+        'focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
         size === 'sm'
           ? 'min-h-7 px-2.5 text-xs pointer-coarse:min-h-10'
           : 'min-h-[30px] px-3 text-sm pointer-coarse:min-h-10',
