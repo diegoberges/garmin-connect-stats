@@ -105,7 +105,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
 ---
 
 <Base title="Competiciones">
-  <div class="mb-6 flex flex-wrap items-baseline justify-between gap-3">
+  <div class="mb-6">
     <h1 class="type-display">
       Competiciones{races ? (
         <span class="ml-2 align-middle font-sans text-base font-normal tracking-normal normal-case tabular-nums text-muted-foreground">
@@ -115,7 +115,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
         ''
       )}
     </h1>
-    <p class="text-sm text-muted-foreground">Actividades marcadas como competición en Garmin Connect</p>
+    <p class="mt-1 text-sm text-muted-foreground">Actividades marcadas como competición en Garmin Connect</p>
   </div>
 
   {!client ? (
@@ -245,7 +245,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                           </td>
                           <td class="px-3 py-2.5 text-right sm:px-4">
                             <span class="inline-flex items-center justify-end gap-2 whitespace-nowrap">
-                              {bestRaces.has(r.id) && <TrophyTip label={`Mejor ${cat}`} />}
+                              {bestRaces.has(r.id) && <TrophyTip label={`Mejor ${cat}`} align="end" />}
                               <span class="font-semibold">{duration(raceTime(r))}</span>
                             </span>
                           </td>
@@ -284,7 +284,12 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
       )}
       {races && races.length > 0 && (
         <div class="text-xs text-muted-foreground">
-          <p>Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava).</p>
+          <p>
+            Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava). Las etiquetas 5K, 10K, Media y
+            Maratón solo van en carreras de asfalto dentro de su rango (p. ej. 10K: 9,6–10,6 km); el resto, sin etiqueta
+            ni marca.
+          </p>
+          {!everything && <p class="mt-1">Sin el historial completo no se puede comparar cada carrera con tu forma.</p>}
           {[...analysis.values()].some((a) => a.diff !== undefined) && (
             <Collapsible summary="Cómo se compara con tu forma" class="mt-1">
               <p class="max-w-prose text-xs text-muted-foreground">
@@ -325,8 +330,9 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
     background: rgb(154 52 18 / 0.45);
     color: #fdba74;
   }
+  /* La más destacada, en blanco pleno: el rojo se reserva para las alertas */
   .cat-marathon {
-    background: #dc2626;
-    color: #fff;
+    background: #e5e5e5;
+    color: #171717;
   }
 </style>

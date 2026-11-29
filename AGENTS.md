@@ -399,7 +399,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     ruta". La VFC de la sesión va plegada (sin referencia con la que compararla).
 - `/competiciones`: `eventType=race` de todo el historial, por años (la API puede ignorar el filtro: también se
   filtra por `eventTypeKey === 'race'` en `getRaces`); mejor marca de 5K, 10K, media y
-  maratón con trofeo; etiquetas por distancia (maratón > media > 10K > 5K).
+  maratón con trofeo; etiquetas por distancia (maratón > media > 10K > 5K; maratón en blanco pleno, no en el rojo de
+  alerta). El aviso del trofeo se cierra con Escape y, al final de una fila, se abre hacia la izquierda (`align="end"`).
   - Marcas por distancia (`categoryProgress`): la mejor, cuánto bajaste respecto a la mejor que tenías antes ("↑ 1:12
     menos que tu marca anterior (oct 2024)") o "Tu primera marca en esta distancia", y enlace a sus competiciones.
     Filtro de la tabla por distancia (`?distancia=5k|10k|media|maraton`).

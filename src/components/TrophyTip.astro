@@ -8,11 +8,13 @@ import Trophy from './Trophy.astro';
 interface Props {
   label: string;
   class?: string;
+  /** Hacia dónde se abre el aviso: centrado (por defecto) o hacia la izquierda (trofeo al final de una fila) */
+  align?: 'center' | 'end';
 }
-const { label, class: className = 'h-4 w-4' } = Astro.props;
+const { label, class: className = 'h-4 w-4', align = 'center' } = Astro.props;
 ---
 
-<button type="button" class="trophy-tip" aria-label={label}>
+<button type="button" class:list={['trophy-tip', align === 'end' && 'trophy-tip-end']} aria-label={label}>
   <Trophy class={className} />
   <span role="tooltip" class="trophy-tip-text" aria-hidden="true">{label}</span>
 </button>
@@ -53,8 +55,30 @@ const { label, class: className = 'h-4 w-4' } = Astro.props;
     transition: opacity 0.12s;
     z-index: 20;
   }
+  /* Al final de una fila (columna de tiempo): el aviso se abre hacia la izquierda para no salirse */
+  .trophy-tip-end .trophy-tip-text {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
   .trophy-tip:hover .trophy-tip-text,
   .trophy-tip:focus .trophy-tip-text {
     opacity: 1;
   }
+  /* Escape lo oculta sin quitar el foco (WCAG 1.4.13: el aviso se puede descartar) */
+  .trophy-tip[data-dismissed] .trophy-tip-text {
+    opacity: 0;
+  }
 </style>
+
+<script>
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const tip = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.trophy-tip');
+    if (tip) tip.dataset.dismissed = '';
+  });
+  document.addEventListener('focusout', (e) => {
+    const tip = (e.target as HTMLElement | null)?.closest<HTMLElement>('.trophy-tip');
+    if (tip) delete tip.dataset.dismissed;
+  });
+</script>
