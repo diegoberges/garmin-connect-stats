@@ -133,7 +133,7 @@ src/
     calidad.astro             # calidad de datos de todo el historial
     api/ajustes.ts            # POST de los formularios del perfil (key, sexo)
     dev/capture.ts            # SOLO DEV: guarda respuestas reales en .data/raw/
-  components/                 # StatCard, ChartCard, ActivityTable, Pagination, RangeSelector,
+  components/                 # StatCard, ChartCard, ActivityTable, Pagination, RangeSelector, YearCalendar,
                               # ProfileMenu, RouteMap, TrophyTip, LoadingIndicator, …
   lib/
     garmin/                   # todo lo que habla con Garmin
@@ -357,8 +357,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     Garmin como referencia.
   - Pronóstico de 10K y media semana a semana: el VO2máx estimado de cada semana (media de 28 días) tomado como
     VDOT; sin estimación en los 28 días previos, sin pronóstico. (Con la mejor marca de 90 días salía plano.)
-- **Constancia** (justo debajo del estado de forma): número de Eddington de carrera, racha de días con actividad y
-  de semanas corriendo.
+- **Constancia**: número de Eddington de carrera, racha de días con actividad y de semanas corriendo, y el
+  calendario anual (`YearCalendar`, `?anio=`): minutos de actividad por día, competiciones con borde ámbar (al pasar por
+  encima, su nombre; al pulsar, la carrera) y enlazadas debajo.
 
 ### Actividades
 
@@ -408,7 +409,6 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     (no en trail ni ultra). El método va plegado en "Cómo se compara con tu forma".
   - En móvil, cada fila lleva nombre, tiempo y trofeo, y en una segunda línea la fecha, la distancia y la forma.
   - Con `GARMIN_FIXTURES=1`, las carreras de 9,5 km o más cuentan como competición (las capturas no traen ninguna).
-  - Calendario anual (`?anio=`) con los minutos de actividad por día y las competiciones destacadas.
 - `/calidad`: avisos de todo el historial (posibles duplicadas, carreras sin FC, errores de GPS, FC
   imposible), filtrables por tipo y paginados de 50 en 50. Son heurísticas: un aviso no es un error seguro.
 - `/comparador`:

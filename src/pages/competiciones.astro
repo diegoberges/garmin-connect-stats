@@ -4,7 +4,7 @@
  * de cualquier deporte y de todo el historial, con la mejor marca en cada distancia estándar.
  * Tiempos y ritmos sobre el tiempo total (con pausas), como Strava. Cada carrera se compara con tu
  * forma de ese momento (VDOT de la marca frente al VO2máx estimado de las 4 semanas previas), y el
- * calendario anual muestra tus días de actividad con las competiciones destacadas.
+ * calendario anual de actividad está en Rendimiento › Constancia.
  */
 import Base from '../layouts/Base.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
@@ -12,10 +12,9 @@ import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import TrophyTip from '../components/TrophyTip.astro';
 import { clientFor, getAllActivities, getHrReference, getRaces, type Activity } from '../lib/garmin';
-import { addDays, isoDate, weekStart } from '../lib/dates';
+import { isoDate } from '../lib/dates';
 import { bestRaceIds, CATEGORY_SLUG, categoryProgress, raceCategory, raceTime, type RaceCategory } from '../lib/races';
 import { analyzeRace, formVerdict, vo2Trend } from '../lib/progression';
-import { yearCalendar } from '../lib/consistency';
 import { estimateHrParams } from '../lib/load';
 import { activityLabel, duration, int, km, pace, shortDate } from '../lib/format';
 import { card } from '../lib/ui';
@@ -32,7 +31,7 @@ if (client) {
   try {
     [races, everything, hrRef] = await Promise.all([
       getRaces(client, today),
-      // Para la forma de cada carrera y el calendario: si falla, la lista se muestra igual
+      // Para la forma de cada carrera: si falla, la lista se muestra igual
       getAllActivities(client, today).catch(() => undefined),
       getHrReference(client).catch(() => undefined),
     ]);
@@ -59,40 +58,6 @@ function formText(id: number): { text: string; cls: string } | undefined {
   const amount = v.dir === 'inline' ? '' : `${km(Math.abs(diff))} `;
   const cls = v.dir === 'above' ? 'text-green-400' : 'text-muted-foreground';
   return { text: `${v.arrow} ${amount}${v.text}`, cls };
-}
-
-// Calendario anual (?anio=): años con actividad, el actual por defecto
-const calYears = [...new Set((everything ?? []).map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
-const requestedYear = Number(Astro.url.searchParams.get('anio'));
-const calYear = calYears.includes(requestedYear) ? requestedYear : (calYears[0] ?? Number(today.slice(0, 4)));
-const raceIds = new Set((races ?? []).map((r) => r.id));
-const calendar = everything ? yearCalendar(everything, calYear, raceIds) : [];
-// Semanas (columnas) de lunes a domingo; cada celda es un día
-const firstMonday = weekStart(`${calYear}-01-01`);
-const calWeeks: { date: string; inYear: boolean }[][] = [];
-for (let w = firstMonday; w <= `${calYear}-12-31`; w = addDays(w, 7)) {
-  calWeeks.push(
-    Array.from({ length: 7 }, (_, i) => addDays(w, i)).map((date) => ({ date, inYear: date.startsWith(`${calYear}`) })),
-  );
-}
-const byDate = new Map(calendar.map((d) => [d.date, d]));
-/** Nivel 0–4 según los minutos del día. */
-function level(minutes: number): number {
-  if (minutes <= 0) return 0;
-  if (minutes < 30) return 1;
-  if (minutes < 60) return 2;
-  if (minutes < 90) return 3;
-  return 4;
-}
-const activeDays = calendar.filter((d) => d.minutes > 0).length;
-const yearRaces = (races ?? []).filter((r) => r.date.startsWith(`${calYear}`));
-const MONTH_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
-const yearHref = (y: number) => `?anio=${y}#calendario`;
-/** Mes que empieza en esa semana (la etiqueta va encima de su columna); la primera, siempre enero. */
-function monthLabel(week: { date: string; inYear: boolean }[], index: number): string {
-  const first = week.find((d) => d.inYear && d.date.endsWith('-01'));
-  if (first) return MONTH_SHORT[Number(first.date.slice(5, 7)) - 1];
-  return index === 0 ? MONTH_SHORT[0] : '';
 }
 
 const bestRaces = bestRaceIds(races ?? []);
@@ -331,151 +296,11 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
           )}
         </div>
       )}
-
-      {/* ---------- Calendario anual ---------- */}
-      {everything && calYears.length > 0 && (
-        <section id="calendario" class:list={[card, 'scroll-mt-4 p-4']} aria-labelledby="calendario-titulo">
-          <div class="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 id="calendario-titulo" class="type-card">
-              Calendario {calYear}
-            </h2>
-            <FilterGroup
-              items={calYears.map((y) => ({ href: yearHref(y), label: String(y), active: y === calYear }))}
-              label="Año del calendario"
-              size="sm"
-            />
-          </div>
-          <p class="text-sm text-muted-foreground">
-            {activeDays} días con actividad · {yearRaces.length}{' '}
-            {yearRaces.length === 1 ? 'competición' : 'competiciones'} (con borde ámbar)
-          </p>
-          <div class="cal-wrap mt-3 overflow-x-auto pb-1">
-            <div
-              class="cal-grid"
-              role="img"
-              aria-label={`Calendario de ${calYear}: ${activeDays} días con actividad y ${yearRaces.length} competiciones`}
-            >
-              {calWeeks.map((week, wi) => (
-                <div class="cal-week">
-                  <span class="cal-month" aria-hidden="true">
-                    {monthLabel(week, wi)}
-                  </span>
-                  {week.map((d) => {
-                    const day = byDate.get(d.date);
-                    return (
-                      <span
-                        class:list={[
-                          'cal-day',
-                          !d.inYear && 'cal-out',
-                          d.inYear && `cal-l${level(day?.minutes ?? 0)}`,
-                          day?.race && 'cal-race',
-                        ]}
-                        title={
-                          d.inYear
-                            ? `${shortDate(d.date)}: ${day && day.minutes > 0 ? `${Math.round(day.minutes)} min` : 'sin actividad'}${day?.race ? ' · competición' : ''}`
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-          <div
-            class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
-            aria-hidden="true"
-          >
-            <span class="flex items-center gap-1">
-              Menos <span class="cal-day cal-l0" /> <span class="cal-day cal-l1" /> <span class="cal-day cal-l2" />{' '}
-              <span class="cal-day cal-l3" /> <span class="cal-day cal-l4" /> Más (minutos)
-            </span>
-            <span class="flex items-center gap-1">
-              <span class="cal-day cal-l2 cal-race" /> Competición
-            </span>
-          </div>
-        </section>
-      )}
     </div>
   )}
 </Base>
 
 <style>
-  /* Calendario anual: columnas = semanas (lunes arriba), celdas = días; colores fijados aquí */
-  .cal-grid {
-    display: flex;
-    gap: 3px;
-    width: max-content;
-  }
-  .cal-week {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .cal-month {
-    height: 0.875rem;
-    width: 0.75rem;
-    font-size: 0.625rem;
-    line-height: 0.875rem;
-    white-space: nowrap;
-    color: #a1a1aa;
-  }
-  .cal-day {
-    display: inline-block;
-    width: 0.75rem;
-    height: 0.75rem;
-    border-radius: 0;
-  }
-  .cal-out {
-    visibility: hidden;
-  }
-  .cal-l0 {
-    background: #3f3f46;
-  }
-  .cal-l1 {
-    background: #1e3a5f;
-  }
-  .cal-l2 {
-    background: #1c5cab;
-  }
-  .cal-l3 {
-    background: #3987e5;
-  }
-  .cal-l4 {
-    background: #86b6ef;
-  }
-  .cal-race {
-    outline: 2px solid #fbbf24;
-    outline-offset: 1px;
-  }
-  /* Si el año no cabe en una fila (móvil), se parte en dos medias filas de 27 semanas con celdas fluidas:
-     se ve entero sin desplazarse de lado */
-  .cal-wrap {
-    container-type: inline-size;
-  }
-  @container (width < 50rem) {
-    .cal-grid {
-      display: grid;
-      grid-template-columns: repeat(27, minmax(0, 1fr));
-      gap: 0.75rem 2px;
-      width: 100%;
-      max-width: 27rem;
-      padding-right: 0.75rem; /* la etiqueta del último mes sobresale de su columna */
-    }
-    .cal-week {
-      gap: 2px;
-    }
-    .cal-week .cal-day {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 1;
-    }
-    .cal-month {
-      width: auto;
-      overflow: visible;
-    }
-  }
-
   /* Etiquetas de distancia: intensidad creciente de 5K a maratón */
   .race-badge {
     display: inline-block;
