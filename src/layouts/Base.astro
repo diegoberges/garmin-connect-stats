@@ -4,6 +4,14 @@ import Analytics from '@vercel/analytics/astro';
 import ProfileMenu from '../components/ProfileMenu.astro';
 import LoadingIndicator from '../components/LoadingIndicator.astro';
 import SleepAlertBanner from '../components/SleepAlertBanner.astro';
+// Fuentes de la primera pantalla (solo latín, ~54 KB): se precargan para que lleguen antes de pintar y no se vea
+// primero la del sistema y luego el cambio. Son los mismos archivos que enlaza global.css (Vite los comparte).
+import geistMono from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
+import orbitron700 from '@fontsource/orbitron/files/orbitron-latin-700-normal.woff2?url';
+import orbitron900 from '@fontsource/orbitron/files/orbitron-latin-900-normal.woff2?url';
+import vt323 from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
+
+const FONTS = [geistMono, orbitron700, orbitron900, vt323];
 
 interface Props {
   title: string;
@@ -51,6 +59,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
     <title>{title} · Garmin Stats</title>
     <!-- Solo modo oscuro: los controles nativos y las barras de desplazamiento, también en oscuro -->
     <meta name="color-scheme" content="dark">
+    {FONTS.map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin>)}
     <!-- Transición entre páginas: no pintar hasta tener el contenido, para no animar hacia una página a medias -->
     <link rel="expect" href="#contenido" blocking="render">
     <!--
@@ -83,7 +92,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
   <body class="min-h-screen bg-background text-foreground antialiased">
     <a
       href="#contenido"
-      class="sr-only z-70 rounded-lg px-4 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      class="sr-only z-70 rounded-lg px-4 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
       data-no-loading
     >
       Saltar al contenido

@@ -846,10 +846,9 @@ const ZONE_TONE: Record<FormZone, string> = {
               El ritmo que llevarías a tu FC habitual de rodaje ({refHr} ppm), según la eficiencia de cada rodaje
               (metros por minuto ÷ FC media). Más rápido arriba = mejor forma aeróbica.
             </p>
-            <div
+            <figure
               class="mt-2 w-full min-w-0"
               data-chart={JSON.stringify(paceRefSpec)}
-              role="img"
               aria-label={`Ritmo a ${refHr} ppm por rodaje y media de 28 días`}
               style="min-height:240px"
             />
@@ -995,10 +994,9 @@ const ZONE_TONE: Record<FormZone, string> = {
                     <p class="text-xs text-muted-foreground">
                       Ritmo de tu mejor tramo en cada distancia: cuanto más plana, mejor aguantas el ritmo al alargar.
                     </p>
-                    <div
+                    <figure
                       class="mt-2 w-full min-w-0"
                       data-chart={JSON.stringify(curveSpec)}
-                      role="img"
                       aria-label="Curva de marcas"
                       style="min-height:240px"
                     />
@@ -1041,10 +1039,9 @@ const ZONE_TONE: Record<FormZone, string> = {
                     : ''}
                   . Orientativo; más rápido arriba.
                 </p>
-                <div
+                <figure
                   class="mt-2 w-full min-w-0"
                   data-chart={JSON.stringify(predSpec)}
-                  role="img"
                   aria-label="Pronóstico de 10K y media maratón"
                   style="min-height:240px"
                 />
@@ -1133,20 +1130,18 @@ const ZONE_TONE: Record<FormZone, string> = {
             La forma física sube despacio con la carga constante; la fatiga reacciona rápido. Si la forma cae por debajo
             de −30 %, la fatiga va por delante.
           </p>
-          <div
+          <figure
             class="mt-3 w-full min-w-0"
             data-chart={JSON.stringify(fitnessSpec)}
-            role="img"
             aria-label="Forma física y fatiga"
             style="min-height:220px"
           />
           {hasForm && (
             <>
               <p class="mt-2 text-sm text-muted-foreground">Forma (% de la forma física)</p>
-              <div
+              <figure
                 class="w-full min-w-0"
                 data-chart={JSON.stringify(formSpec)}
-                role="img"
                 aria-label="Forma"
                 style="min-height:170px"
               />
@@ -1176,10 +1171,9 @@ const ZONE_TONE: Record<FormZone, string> = {
               <p class="text-xs text-muted-foreground">
                 Fatiga (7 d) / forma física (42 d). {acwrLegend}. Orientativo.
               </p>
-              <div
+              <figure
                 class="mt-2 w-full min-w-0"
                 data-chart={JSON.stringify(acwrSpec)}
-                role="img"
                 aria-label="Ratio agudo:crónico"
                 style="min-height:220px"
               />

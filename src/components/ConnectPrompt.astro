@@ -4,13 +4,19 @@
 
 <div class="border p-6 text-center border-border bg-card text-card-foreground">
   <h2 class="text-lg font-semibold">Conecta tu cuenta de Garmin</h2>
-  <p class="mt-2 text-sm text-muted-foreground">
-    Pega tu Personal API Key en tu menú de perfil (arriba a la izquierda) para empezar a ver tus estadísticas.
+  <!-- mx-auto: la regla general limita el ancho de este párrafo y, sin él, queda descentrado -->
+  <p class="mx-auto mt-2 max-w-prose text-sm text-muted-foreground">
+    Este panel responde a dos preguntas con tus datos de Garmin: ¿cómo estás hoy y llevas una vida sana?, y ¿tu
+    entrenamiento te hace mejor? Pega tu Personal API Key en el menú de perfil (arriba a la izquierda) para empezar.
+  </p>
+  <p class="mx-auto mt-2 max-w-prose text-xs text-muted-foreground">
+    La key se guarda cifrada en una cookie de este navegador y solo la usa el servidor para pedir tus datos a Garmin:
+    nunca llega a la página ni se guarda en ningún otro sitio.
   </p>
   <a
     href="#perfil"
     data-open-profile
-    class="mt-4 inline-block rounded-lg px-5 py-2.5 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+    class="mt-4 inline-block rounded-lg px-5 py-2.5 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
   >
     Conectar Garmin
   </a>

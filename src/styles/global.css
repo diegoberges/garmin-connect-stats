@@ -66,7 +66,8 @@
   ::after,
   ::before {
     border-color: var(--color-border);
-    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+    /* El anillo de foco con el gris pleno: al 50 % no llegaba a 3:1 sobre las tarjetas (WCAG 1.4.11) */
+    outline-color: var(--ring);
   }
   body {
     background-color: var(--background);

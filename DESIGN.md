@@ -218,7 +218,7 @@ Sobrios y rectangulares.
 
 - **Shape:** esquinas rectas (0 px).
 - **Primary:** fondo tinta, texto papel, 8 × 12 px de relleno (más en los avisos de conexión), 0.875rem en peso 500.
-- **Hover / Focus:** el fondo baja al 90 %; anillo de foco de 3 px en `ring` al 50 %.
+- **Hover / Focus:** el fondo baja al 90 %; anillo de foco de 3 px en `ring` pleno (al 50 % no llegaba a 3:1 sobre las tarjetas).
 
 ### Filtros (`FilterGroup`)
 

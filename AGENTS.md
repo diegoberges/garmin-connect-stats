@@ -416,7 +416,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - `/calidad`: avisos de todo el historial (posibles duplicadas, errores de GPS y FC imposible; las carreras sin FC no
   se avisan porque no tienen arreglo en Garmin), filtrables por tipo y paginados de 50 en 50. Son heurísticas: un aviso no es un error seguro.
   - Cada aviso dice la medida frente a su umbral ("0 km en 10,1 min (umbral: 10 min)"), qué hacer en Garmin Connect
-    (`ISSUE_ACTIONS`) y enlaza a la actividad en Garmin ("Abrir en Garmin ↗"). Los umbrales, en "Cómo se detecta"
+    (`ISSUE_ACTIONS`) y enlaza a la actividad en Garmin ("Abrir en Garmin ↗"; en las duplicadas, a las dos). Duplicadas: mismo
+    deporte (familia; en "otros", el mismo tipo), < 5 min entre inicios y distancia ±5 % o, sin distancia (fuerza), duración ±10 %. Los umbrales, en "Cómo se detecta"
     (exportados desde `data-quality.ts`). Resumen "N avisos en M actividades de T".
   - Un tipo en la URL sin avisos se mantiene con "· 0" y dice "está todo revisado".
 - `/comparador`:
@@ -455,6 +456,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Colores desde los tokens `--viz-*` (paleta validada sobre fondo oscuro), máximo 4 series de color.
   - **Nunca doble eje Y**: si hacen falta dos magnitudes, usa dos gráficas sincronizadas (`group`).
   - El ritmo va con el eje invertido (más rápido arriba) y escalas redondas.
+  - El contenedor de cada gráfica es un `<figure>` con `aria-label` (ApexCharts lo usa como descripción) y sin la
+    navegación por teclado de ApexCharts (`accessibility.keyboard` desactivado): los datos van en "Ver datos".
   - Toda gráfica ofrece "Ver datos" (tabla accesible, `DataTable`): `ChartCard` la genera desde el spec si no se
     le pasa `table` (`specTable` en `lib/chart-table.ts`), y las gráficas hechas a mano usan `<DataTable>` igual.
   - Títulos: `ChartCard` usa `h3` (dentro de una sección con `h2`); `headingLevel={2}` si cuelga del `h1`.

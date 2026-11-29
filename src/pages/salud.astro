@@ -485,7 +485,8 @@ const TONE = {
     <div class="space-y-8">
       {/* ---------- Hoy ---------- */}
       <section class:list={[card, 'border-l-4 p-5', TONE[state.tone]]} aria-labelledby="hoy">
-        <div class="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+        {/* min-w-0: sin él, a 320 px las cifras sin partir ensanchan la columna y el contenido sale de la tarjeta */}
+        <div class="grid gap-6 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
           <div>
             <h2 id="hoy" class={sectionTitle}>
               Hoy
@@ -517,7 +518,7 @@ const TONE = {
                   />
                   {s.state !== 'warn' && <span class="sr-only">{DOT_LABEL[s.state]}:</span>}
                   <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline justify-between gap-3">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
                       <p class="text-sm font-medium">
                         {s.label}
                         {s.state === 'warn' && <span class="chip chip-warn ml-2 align-middle">Fuera de rango</span>}
@@ -618,10 +619,9 @@ const TONE = {
                       : ''
                   }.`}
             </p>
-            <div
+            <figure
               class="mt-2 w-full min-w-0"
               data-chart={JSON.stringify(sleepSpec)}
-              role="img"
               aria-label="Horas de sueño por noche, con las noches de alerta de fatiga destacadas"
               style="min-height:260px"
             />
@@ -703,10 +703,9 @@ const TONE = {
             </div>
             <div class="min-w-0">
               <p class="text-sm text-muted-foreground">Hora de acostarte y de levantarte</p>
-              <div
+              <figure
                 class="mt-2 w-full min-w-0"
                 data-chart={JSON.stringify(regSpec)}
-                role="img"
                 aria-label={`Horario de sueño de las últimas ${regularity.nights.length} noches`}
                 style="min-height:240px"
               />
@@ -905,10 +904,9 @@ const TONE = {
               )}
               {vo2.length > 1 && (
                 <>
-                  <div
+                  <figure
                     class="mt-2 w-full min-w-0"
                     data-chart={JSON.stringify(vo2Spec)}
-                    role="img"
                     aria-label="Evolución del VO2máx"
                     style="min-height:220px"
                   />
