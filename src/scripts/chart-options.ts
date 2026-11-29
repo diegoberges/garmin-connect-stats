@@ -293,21 +293,38 @@ function yAxisOf(spec: ChartSpec, env: ChartEnv): Options['yaxis'] {
 }
 
 function annotationsOf(spec: ChartSpec, env: ChartEnv): Options['annotations'] {
-  if (!spec.reference) return undefined;
+  if (!spec.reference && !spec.xMarker) return undefined;
+  const label = (text: string) => ({
+    text,
+    borderWidth: 0,
+    style: { color: env.css('--viz-text'), background: env.css('--viz-surface') },
+  });
   return {
-    yaxis: [
-      {
-        y: spec.reference.value,
-        borderColor: env.css('--viz-muted'),
-        strokeDashArray: 4,
-        label: {
-          text: spec.reference.label,
-          borderWidth: 0,
-          // Sobre el fondo de la tarjeta: legible aunque caiga encima de las barras
-          style: { color: env.css('--viz-text'), background: env.css('--viz-surface') },
-        },
-      },
-    ],
+    xaxis: spec.xMarker
+      ? [
+          {
+            x: spec.xMarker.category,
+            borderColor: env.css('--viz-muted'),
+            strokeDashArray: 4,
+            label: { ...label(spec.xMarker.label), orientation: 'horizontal' },
+          },
+        ]
+      : [],
+    yaxis: !spec.reference
+      ? []
+      : [
+          {
+            y: spec.reference.value,
+            borderColor: env.css('--viz-muted'),
+            strokeDashArray: 4,
+            label: {
+              text: spec.reference.label,
+              borderWidth: 0,
+              // Sobre el fondo de la tarjeta: legible aunque caiga encima de las barras
+              style: { color: env.css('--viz-text'), background: env.css('--viz-surface') },
+            },
+          },
+        ],
   };
 }
 

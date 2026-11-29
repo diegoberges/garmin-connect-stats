@@ -92,3 +92,39 @@ export function volumeDir(pct: number): VolumeDir {
   if (Math.abs(pct) < 1) return 'same';
   return pct > 0 ? 'more' : 'less';
 }
+
+/** Los 365 días de un año como "MM-DD" (el 29 de febrero se cuenta con el 28, para comparar años). */
+export const YEAR_DAYS: string[] = (() => {
+  const out: string[] = [];
+  for (let t = Date.UTC(2025, 0, 1); t < Date.UTC(2026, 0, 1); t += 86_400_000)
+    out.push(new Date(t).toISOString().slice(5, 10));
+  return out;
+})();
+
+/** "MM-DD" → índice 0–364 en YEAR_DAYS (el 29 de febrero, el del 28). */
+export const dayIndex = (mmdd: string) => YEAR_DAYS.indexOf(mmdd === '02-29' ? '02-28' : mmdd);
+
+/**
+ * Acumulado día a día de un año con `value` por actividad (km, segundos o 1 por sesión). Con `untilMmdd` (el año en
+ * curso), los días posteriores quedan en null para no pintar una línea plana hacia el futuro.
+ */
+export function dailyCumulative(
+  activities: Activity[],
+  year: number,
+  value: (a: Activity) => number,
+  untilMmdd?: string,
+): (number | null)[] {
+  const perDay = YEAR_DAYS.map(() => 0);
+  for (const a of activities) {
+    if (Number(a.date.slice(0, 4)) !== year) continue;
+    const i = dayIndex(a.date.slice(5, 10));
+    if (i >= 0) perDay[i] += value(a);
+  }
+  const last = untilMmdd ? dayIndex(untilMmdd) : YEAR_DAYS.length - 1;
+  let acc = 0;
+  return perDay.map((v, i) => {
+    if (i > last) return null;
+    acc += v;
+    return Math.round(acc * 10) / 10;
+  });
+}

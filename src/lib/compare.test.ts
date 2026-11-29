@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { pctVs, volumeDir, cumulative, monthlyTotals, yearSummary, yearToDate } from './compare';
+import {
+  YEAR_DAYS,
+  dailyCumulative,
+  dayIndex,
+  pctVs,
+  volumeDir,
+  cumulative,
+  monthlyTotals,
+  yearSummary,
+  yearToDate,
+} from './compare';
 import type { Activity } from './garmin/types';
 
 const a = (date: string, km: number, movingS = 3000, avgHr?: number): Activity =>
@@ -56,5 +66,26 @@ describe('comparador: frente a otro año', () => {
     expect(volumeDir(18)).toBe('more');
     expect(volumeDir(-0.5)).toBe('same');
     expect(volumeDir(-12)).toBe('less');
+  });
+});
+
+describe('comparador: acumulado diario', () => {
+  const a = (date: string, km: number) =>
+    ({ date, distanceKm: km }) as unknown as Parameters<typeof dailyCumulative>[0][number];
+
+  it('365 días; el 29 de febrero cuenta con el 28', () => {
+    expect(YEAR_DAYS).toHaveLength(365);
+    expect(dayIndex('02-29')).toBe(dayIndex('02-28'));
+    expect(dayIndex('12-31')).toBe(364);
+  });
+
+  it('acumula por día y corta el año en curso en hoy', () => {
+    const acts = [a('2026-01-02', 5), a('2026-01-02', 3), a('2026-01-05', 10), a('2025-01-03', 99)];
+    const c = dailyCumulative(acts, 2026, (x) => x.distanceKm, '01-04');
+    expect(c[0]).toBe(0);
+    expect(c[1]).toBe(8);
+    expect(c[3]).toBe(8);
+    expect(c[4]).toBeNull();
+    expect(dailyCumulative(acts, 2026, (x) => x.distanceKm).at(-1)).toBe(18);
   });
 });
