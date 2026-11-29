@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kindOf, mapStyleFor, speedValue } from './activity-kinds';
+import { kindOf, mapStyleFor, speedValue, OTHERS_KEY, typeSlots } from './activity-kinds';
 import { activityLabel } from './format';
 
 describe('kindOf', () => {
@@ -40,5 +40,29 @@ describe('mapStyleFor', () => {
     expect(mapStyleFor('running')).toBe('street');
     expect(mapStyleFor('walking')).toBe('street');
     expect(mapStyleFor('road_biking')).toBe('street');
+  });
+});
+
+describe('color fijo por tipo', () => {
+  it('carrera azul, caminar naranja, fuerza aqua y trail amarillo, sea cual sea el orden', () => {
+    const a = typeSlots(['walking', 'running', 'strength_training', 'trail_running']);
+    const b = typeSlots(['running', 'trail_running', 'walking', 'strength_training']);
+    for (const m of [a, b]) {
+      expect(m.get('running')).toBe(1);
+      expect(m.get('walking')).toBe(2);
+      expect(m.get('strength_training')).toBe(3);
+      expect(m.get('trail_running')).toBe(4);
+    }
+  });
+  it('los tipos sin color propio y "Otras" toman los libres, sin repetir', () => {
+    const m = typeSlots(['cycling', 'running', OTHERS_KEY]);
+    expect(m.get('running')).toBe(1);
+    expect(new Set(m.values()).size).toBe(3);
+    expect(m.get(OTHERS_KEY)).not.toBe(m.get('cycling'));
+  });
+  it('dos tipos de carrera: el segundo toma otro color', () => {
+    const m = typeSlots(['running', 'treadmill_running']);
+    expect(m.get('running')).toBe(1);
+    expect(m.get('treadmill_running')).not.toBe(1);
   });
 });

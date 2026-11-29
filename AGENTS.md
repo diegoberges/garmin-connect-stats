@@ -446,12 +446,15 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Navegación**:
   - menú de perfil a la izquierda, con foto, nombre, key, sexo y estado de la conexión;
   - Salud, Rendimiento y Actividades a la derecha. Actividades es un desplegable con Actividades,
-    Competiciones y Comparador.
+    Competiciones, Comparador y Calidad de datos; dice siempre "Actividades" (la subpágina activa se marca en el panel)
+    para que la barra no cambie de ancho.
 - **Solo modo oscuro**: no hay modo claro ni botón de tema. Los tokens de `global.css` son los oscuros, sin clase
   `.dark` ni variante `dark:` (las clases llevan directamente el tono para fondo oscuro, p. ej. `text-green-400`,
   `text-amber-300`), y `<meta name="color-scheme" content="dark">` pone en oscuro los controles nativos y las barras
   de desplazamiento. Las gráficas usan el tema oscuro de ApexCharts y el mapa, las teselas invertidas.
 - **Gráficas**:
+  - Color fijo por tipo de actividad en las gráficas por tipo (`typeSlots` en `activity-kinds.ts`): carrera azul,
+    caminar naranja, fuerza aqua y trail amarillo; el resto y "Otras", los libres.
   - Siempre con un `ChartSpec` serializado en `data-chart`. Nunca uses ApexCharts directamente en una página.
   - Colores desde los tokens `--viz-*` (paleta validada sobre fondo oscuro), máximo 4 series de color.
   - **Nunca doble eje Y**: si hacen falta dos magnitudes, usa dos gráficas sincronizadas (`group`).

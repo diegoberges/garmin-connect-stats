@@ -50,14 +50,13 @@ const trend = everything
   : [];
 const analysis = new Map((races ?? []).map((r) => [r.id, analyzeRace(r, trend)]));
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${km(Math.abs(v))}`;
-/** "↓ 9,2 por debajo de tu forma" (o "≈ en línea con tu forma") para una carrera con VDOT y forma conocidas */
+/** "↓ por debajo de tu forma" (o "≈ en línea con tu forma"); la cifra, con su unidad (VDOT), va debajo */
 function formText(id: number): { text: string; cls: string } | undefined {
   const diff = analysis.get(id)?.diff;
   if (diff === undefined) return undefined;
   const v = formVerdict(diff);
-  const amount = v.dir === 'inline' ? '' : `${km(Math.abs(diff))} `;
   const cls = v.dir === 'above' ? 'text-green-400' : 'text-muted-foreground';
-  return { text: `${v.arrow} ${amount}${v.text}`, cls };
+  return { text: `${v.arrow} ${v.text}`, cls };
 }
 
 const bestRaces = bestRaceIds(races ?? []);
@@ -268,7 +267,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                               <span class="block text-xs text-muted-foreground">
                                 VDOT {km(analysis.get(r.id)!.raceVdot)}
                                 {analysis.get(r.id)!.diff !== undefined
-                                  ? ` (${signed(analysis.get(r.id)!.diff!)})`
+                                  ? ` frente a ${km(analysis.get(r.id)!.raceVdot! - analysis.get(r.id)!.diff!)} de tu forma (${signed(analysis.get(r.id)!.diff!)})`
                                   : ''}
                               </span>
                             )}

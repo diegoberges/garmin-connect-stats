@@ -116,11 +116,9 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
                   aria-controls={menuId(item)}
                   aria-expanded="false"
                 >
-                  {/* En móvil, siempre "Actividades": el título de la página ya dice cuál de ellas es */}
-                  <span class="sm:hidden">{item.label}</span>
-                  <span class="hidden sm:inline">
-                    {item.children.find((c) => isActive(c.href))?.label ?? item.label}
-                  </span>
+                  {/* Siempre "Actividades": el título de la página ya dice cuál de ellas es, la activa se marca en el
+                      panel y así la barra no cambia de ancho (ni mueve Salud y Rendimiento) al cambiar de subpágina */}
+                  {item.label}
                   <svg class="h-3 w-3" fill="none" viewBox="0 0 10 6" aria-hidden="true">
                     <path
                       stroke="currentColor"
@@ -161,7 +159,10 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
                     <span class:list={['block text-sm font-medium', isActive(c.href) && 'text-accent-foreground']}>
                       {c.label}
                     </span>
-                    <span class="block text-xs text-muted-foreground">{c.description}</span>
+                    {/* La descripción es texto de lectura: Geist Mono, sin las mayúsculas de Orbitron de la barra */}
+                    <span class="block font-sans text-xs tracking-normal normal-case text-muted-foreground">
+                      {c.description}
+                    </span>
                   </a>
                 </li>
               ))}
