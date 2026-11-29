@@ -248,7 +248,8 @@ se redefine la cadena de clases en cada página.
 Clase `.chip` en `global.css`: cuadrada, 0.75rem, 2 × 6 px de relleno. Tonos: neutro (tipo de actividad, "Sin
 conectar"), `.chip-ok` (Récord, Conectado), `.chip-warn` (Aviso, avisos de calidad) y `.chip-alert` (alerta alta).
 El estado va siempre en el texto. Las etiquetas de distancia de Competiciones (5K, 10K, media, maratón) mantienen
-sus colores fijados en el componente, también cuadradas.
+sus colores fijados en el componente, también cuadradas; la de maratón, la más destacada, va en blanco pleno y no en
+rojo, que se reserva para las alertas.
 
 ### Plegables (`Collapsible`)
 
