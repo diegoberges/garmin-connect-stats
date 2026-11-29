@@ -12,8 +12,9 @@ interface Props {
   label?: string;
   /** Ancla a la que volver tras elegir (p. ej. la sección donde está el selector). */
   anchor?: string;
+  size?: 'md' | 'sm';
 }
-const { options, current, param = 'semanas', label = 'Periodo', anchor = '' } = Astro.props;
+const { options, current, param = 'semanas', label = 'Periodo', anchor = '', size = 'md' } = Astro.props;
 const hrefFor = (value: number | string) => {
   const params = new URLSearchParams(Astro.url.search);
   params.set(param, String(value));
@@ -23,4 +24,4 @@ const hrefFor = (value: number | string) => {
 const items = options.map((o) => ({ href: hrefFor(o.value), label: o.label, active: o.value === current }));
 ---
 
-<FilterGroup items={items} label={label} />
+<FilterGroup items={items} label={label} size={size} />

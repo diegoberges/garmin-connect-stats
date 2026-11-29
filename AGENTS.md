@@ -319,6 +319,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 ### Rendimiento (`/rendimiento`)
 
 - Orden: Estado de forma (hoy), **¿Estás mejorando?**, Eficiencia y progreso, Constancia, Carga, Volumen y Carrera.
+- El periodo (`?semanas=`) no va junto al título: solo cambia Eficiencia, Carga y Carrera, y cada una lleva su selector
+  (pequeño, con ancla a la sección). "¿Estás mejorando?" va sin borde de estado: el único veredicto con color es Estado
+  de forma.
 - **¿Estás mejorando?** (`lib/progress.ts`): cuatro lecturas frente a hace 6 semanas, cada una con flecha, palabra y
   enlace a su detalle: ritmo a la FC habitual de rodaje (±1 % estable), VO2máx estimado (±0,5), marcas de los últimos
   12 meses que igualan o mejoran el histórico, y forma física (±5 %). Veredicto: 2 o más a favor y ninguna en contra,
@@ -488,7 +491,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     tiempo) a una segunda línea bajo la cifra principal, para no obligar a desplazarse de lado.
   - Barra superior en dos filas: perfil arriba, secciones a todo el ancho debajo (el desplegable dice
     siempre "Actividades"). `scroll-padding-top` en `html` evita que tape los títulos al saltar a un ancla.
-  - Páginas largas (Salud, Rendimiento): índice "Ir a" bajo el título (`PageIndex`).
+  - Páginas largas (Salud, Rendimiento): índice "Ir a" bajo el título (`PageIndex`), en móvil en una sola línea que se
+    desplaza de lado.
   - `StatCard` pinta pequeñas las unidades que van dentro del valor ("68 h 45 min").
   - Calendario anual: si no cabe en una fila, se parte en dos medias filas con celdas fluidas (container query).
   - Textos que dependen del cursor tienen variante táctil (`pointer-coarse:`).
@@ -502,7 +506,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     al empezar el clic; nunca `/api` ni `/dev`. Por eso **ninguna petición GET puede cambiar nada**
     (guardar, borrar…): todo lo que modifica va por POST. La única excepción es el aviso de un solo uso
     (`gcs_flash`), que no se pierde porque ya lo gasta la página que se está viendo antes de precargar otra.
-- **Gráficas**: `scripts/charts.ts` pinta cada una al acercarse a la pantalla y cede el hilo entre una y
+- **Gráficas**: ApexCharts se importa por partes (`scripts/apex.ts`: líneas, áreas, rangeArea, barras, rangeBar,
+  leyenda, zoom y anotaciones; si usas otro tipo o función, añádelo ahí) y solo se descarga cuando la primera gráfica se
+  acerca a la pantalla. `scripts/charts.ts` pinta cada una al acercarse a la pantalla y cede el hilo entre una y
   otra (`scheduler.yield`), para no bloquear la página con una tarea larga.
 - **Indicador de carga**: `LoadingIndicator` se muestra al navegar y al enviar formularios. El texto se
   anuncia desde una región de estado que siempre está en la página; el aviso visual va oculto al lector.

@@ -604,7 +604,6 @@ const DIR_TEXT: Record<ProgressDir, { arrow: string; word: string; cls: string }
   same: { arrow: '→', word: 'Estable', cls: 'text-muted-foreground' },
   worse: { arrow: '↓', word: 'Peor', cls: 'text-amber-300' },
 };
-const PROGRESS_TONE = { ok: 'border-l-green-500', warn: 'border-l-amber-400', muted: 'border-l-muted-foreground' };
 
 const sectionTitle = 'type-section';
 // Mismo código de color que la tarjeta "Hoy" de Salud: verde bien, ámbar atención, rojo mal
@@ -618,21 +617,14 @@ const ZONE_TONE: Record<FormZone, string> = {
 ---
 
 <Base title="Rendimiento">
-  <div class:list={['flex flex-wrap items-center justify-between gap-3', client && !error ? 'mb-2' : 'mb-6']}>
-    <h1 class="type-display">Rendimiento</h1>
-    {client && <RangeSelector options={WEEK_OPTIONS} current={weeks} param="semanas" />}
-  </div>
-  {client && !error && (
-    <p class="mb-2 text-xs text-muted-foreground">
-      El periodo cambia las gráficas de Eficiencia, Carga y Carrera; el resto de bloques dice su propia ventana.
-    </p>
-  )}
+  <h1 class:list={['type-display', client && !error ? 'mb-2' : 'mb-6']}>Rendimiento</h1>
+  {/* El periodo no va junto al título: solo cambia Eficiencia, Carga y Carrera, así que cada una lleva el suyo */}
   {client && !error && (
     <PageIndex
       class="mb-4"
       items={[
-        { href: '#estado', label: 'Estado de forma' },
-        { href: '#eficiencia', label: 'Eficiencia y progreso' },
+        { href: '#estado', label: 'Estado' },
+        { href: '#eficiencia', label: 'Eficiencia' },
         { href: '#constancia', label: 'Constancia' },
         { href: '#carga', label: 'Carga' },
         { href: '#volumen', label: 'Volumen' },
@@ -788,9 +780,10 @@ const ZONE_TONE: Record<FormZone, string> = {
         </section>
       )}
 
-      {/* ---------- ¿Estás mejorando? ---------- */}
+      {/* ---------- ¿Estás mejorando? ----------
+          Sin borde de estado: el único veredicto con color de la página es Estado de forma; este lo dice en texto */}
       {progressItems.length > 0 && (
-        <section class:list={[card, 'border-l-4 p-5', PROGRESS_TONE[progress.tone]]} aria-labelledby="progreso">
+        <section class:list={[card, 'p-5']} aria-labelledby="progreso">
           <h2 id="progreso" class={sectionTitle}>
             ¿Estás mejorando?
           </h2>
@@ -823,9 +816,19 @@ const ZONE_TONE: Record<FormZone, string> = {
       {/* ---------- Eficiencia y progreso ---------- */}
       <section class="space-y-4" aria-labelledby="eficiencia">
         <div>
-          <h2 id="eficiencia" class={sectionTitle}>
-            Eficiencia y progreso
-          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="eficiencia" class={sectionTitle}>
+              Eficiencia y progreso
+            </h2>
+            <RangeSelector
+              options={WEEK_OPTIONS}
+              current={weeks}
+              param="semanas"
+              label="Periodo de las gráficas"
+              anchor="eficiencia"
+              size="sm"
+            />
+          </div>
           <p class="mt-1 text-sm text-muted-foreground">
             ¿Corres más rápido con el mismo esfuerzo? Solo se comparan rodajes suaves de asfalto o cinta (30–120 min,
             poco desnivel), para que series y trail no mezclen la tendencia.
@@ -1119,11 +1122,20 @@ const ZONE_TONE: Record<FormZone, string> = {
             Carga de entrenamiento
           </h2>
           <RangeSelector
+            options={WEEK_OPTIONS}
+            current={weeks}
+            param="semanas"
+            label="Periodo de las gráficas"
+            anchor="seccion-carga"
+            size="sm"
+          />
+          <RangeSelector
             options={LOAD_SCOPES.map((o) => ({ value: o.scope, label: o.label }))}
             current={scope}
             param="carga"
             label="Actividades que cuentan como carga"
             anchor="seccion-carga"
+            size="sm"
           />
         </div>
         <section class:list={[card, 'min-w-0 p-4']}>
@@ -1311,9 +1323,19 @@ const ZONE_TONE: Record<FormZone, string> = {
 
       {/* ---------- Carrera ---------- */}
       <section class="space-y-4" aria-labelledby="carrera">
-        <h2 id="carrera" class={sectionTitle}>
-          Carrera
-        </h2>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="carrera" class={sectionTitle}>
+            Carrera
+          </h2>
+          <RangeSelector
+            options={WEEK_OPTIONS}
+            current={weeks}
+            param="semanas"
+            label="Periodo de las gráficas"
+            anchor="carrera"
+            size="sm"
+          />
+        </div>
         <div class="grid gap-6 lg:grid-cols-[1fr_2fr]">
           <div class:list={[card, 'space-y-5 p-4']}>
             <div>
