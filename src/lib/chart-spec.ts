@@ -49,6 +49,8 @@ export interface ChartSpec {
   /** Amplitud mínima del eje Y: con datos muy estables, que ±1 no parezca un gran cambio. */
   minSpan?: number;
   height?: number;
+  /** Línea vertical en una categoría del eje x (p. ej. "hoy" en un acumulado anual). */
+  xMarker?: { category: string; label: string };
   /** Línea horizontal de referencia (p. ej. objetivo de pasos). */
   reference?: { value: number; label: string };
   /** Banda sombreada de rango normal detrás de las series ([mín, máx] por categoría). */

@@ -414,7 +414,13 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   imposible), filtrables por tipo y paginados de 50 en 50. Son heurísticas: un aviso no es un error seguro.
 - `/comparador`:
   - tipo de actividad (incluido "Correr" = carrera + trail + cinta) y hasta 4 años;
-  - del 1 de enero a hoy, km o tiempo por mes, acumulado anual y resumen por año.
+  - del 1 de enero a hoy: por mes, acumulado día a día con una línea en "hoy" (`dailyCumulative`, `xMarker`) y
+    resumen por año. Qué se compara: km, tiempo o sesiones (`?metrica=`; sin distancia, solo tiempo y sesiones).
+  - Color fijo por año (el en curso siempre azul, el anterior naranja…). Con 4 años elegidos, el que pulsas entra y
+    sale el más antiguo de los demás; cambiar de tipo conserva los años. En "Todas" no hay FC media.
+  - Veredicto arriba: el año en curso frente a cada año elegido en el mismo tramo ("↑ 18 % más que en 2025"), sin
+    verde ni rojo (más o menos volumen no es bueno ni malo por sí solo; `pctVs`, `volumeDir` en `compare.ts`). La
+    tabla compara el año en curso con el mismo tramo del anterior ("hasta el 29 de noviembre"), no con el año completo.
 
 ---
 
@@ -448,6 +454,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Las bandas de rango normal se hacen con `band` (rangeArea) y siempre llevan leyenda.
   - Series tenues (`faint`, p. ej. el valor de cada noche detrás de la media): discontinuas y con marcador de línea en
     la leyenda (banda: cuadrado; resto: círculo), para no depender solo de un tono más claro.
+  - `xMarker`: línea vertical en una categoría del eje x (p. ej. "hoy").
   - `timeAxis`: eje x de fechas reales (categorías ISO), para que la distancia entre puntos respete el tiempo.
   - `points` en una serie: puntos donde está el dato medido (cada rodaje o carrera) y no en la media que lo suaviza.
   - Con dedo, la leyenda no alterna series y `charts.ts` le quita el papel de botón (role, tabindex y etiqueta); con
