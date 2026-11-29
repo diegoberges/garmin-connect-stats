@@ -1,7 +1,7 @@
 ---
 /**
  * Calidad de datos: actividades de todo el historial que conviene revisar en Garmin Connect porque
- * distorsionan las estadísticas (duplicadas, carreras sin FC, errores de GPS y FC imposibles).
+ * distorsionan las estadísticas (duplicadas, errores de GPS y FC imposibles).
  * Heurísticas en lib/data-quality.ts.
  */
 import Base from '../layouts/Base.astro';
@@ -11,8 +11,21 @@ import FilterGroup from '../components/FilterGroup.astro';
 import Pagination from '../components/Pagination.astro';
 import { clientFor, getAllActivities, type Activity } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
-import { dataIssues, ISSUE_LABELS, type DataIssue, type IssueKind } from '../lib/data-quality';
-import { activityLabel, km, shortDate } from '../lib/format';
+import {
+  dataIssues,
+  DUP_DISTANCE,
+  DUP_START_S,
+  garminActivityUrl,
+  ISSUE_ACTIONS,
+  ISSUE_LABELS,
+  MAX_HR,
+  MAX_KMH,
+  ZERO_DISTANCE_MIN,
+  type DataIssue,
+  type IssueKind,
+} from '../lib/data-quality';
+import Collapsible from '../components/Collapsible.astro';
+import { activityLabel, hoursMinutes, km, shortDate } from '../lib/format';
 import { card } from '../lib/ui';
 
 const PAGE_SIZE = 50;
@@ -39,22 +52,46 @@ const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
 const page = Math.min(Math.max(1, Math.floor(Number(Astro.url.searchParams.get('pagina'))) || 1), pages);
 const pageItems = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 const kindHref = (k?: IssueKind) => (k ? `?tipo=${k}` : '?');
+// Un tipo pedido en la URL se mantiene aunque ya no tenga avisos (con "· 0"): así se ve que está todo revisado
 const kindItems = [
   { href: kindHref(), label: `Todos · ${issues.length}`, active: !kind },
-  ...KINDS.filter((k) => counts.get(k)).map((k) => ({
+  ...KINDS.filter((k) => counts.get(k) || k === kind).map((k) => ({
     href: kindHref(k),
     label: `${ISSUE_LABELS[k]} · ${counts.get(k)}`,
     active: kind === k,
   })),
 ];
+const time = (a: Activity) => a.startLocal.slice(11, 16);
+const issuesWord = (n: number) => `${n} ${n === 1 ? 'aviso' : 'avisos'}`;
+const affected = new Set(issues.map((i) => i.activity.id)).size;
 ---
 
 <Base title="Calidad de datos">
   <h1 class="type-display">Calidad de datos</h1>
-  <p class="mb-6 text-sm text-muted-foreground">
+  <p class="text-sm text-muted-foreground">
     Actividades de todo tu historial que conviene revisar en Garmin Connect: distorsionan la carga, las marcas o las
     tendencias. Son avisos heurísticos; que salga aquí no significa que esté mal.
   </p>
+  <Collapsible summary="Cómo se detecta" class="mt-1 mb-6">
+    <ul class="max-w-prose list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+      <li>
+        <b class="text-foreground">Posible duplicada</b>: mismo deporte, empieza a menos de {DUP_START_S / 60} min de
+        otra y la distancia difiere menos de un {DUP_DISTANCE * 100} %.
+      </li>
+      <li>
+        <b class="text-foreground">Posible error de GPS</b>: velocidad media por encima de lo creíble (a pie
+        {MAX_KMH.run} km/h, caminando {MAX_KMH.walk}, en bici {MAX_KMH.cycling}) o 0 km con más de {ZERO_DISTANCE_MIN}
+        min en movimiento en un deporte con GPS (no en cinta ni rodillo).
+      </li>
+      <li>
+        <b class="text-foreground">FC imposible</b>: máxima por encima de {MAX_HR} ppm o media mayor que la máxima.
+      </li>
+      <li>
+        Tras corregir algo en Garmin, el aviso puede tardar unas horas en irse: el historial se guarda en memoria hasta
+        6 h.
+      </li>
+    </ul>
+  </Collapsible>
 
   {!client ? (
     <ConnectPrompt />
@@ -64,71 +101,97 @@ const kindItems = [
     <p class:list={[card, 'p-6 text-sm']}>No hemos encontrado nada raro en tus {all.length} actividades.</p>
   ) : (
     <div class="space-y-4">
-      <FilterGroup items={kindItems} label="Tipo de problema" />
+      <p class="text-sm">
+        {issuesWord(issues.length)} en {affected} {affected === 1 ? 'actividad' : 'actividades'} de {all.length}.
+      </p>
+      {kindItems.length > 2 && <FilterGroup items={kindItems} label="Tipo de problema" />}
 
-      <section class:list={[card, 'overflow-x-auto']} tabindex="0" aria-labelledby="tabla-calidad">
-        <table class="w-full text-left text-sm">
-          <caption id="tabla-calidad" class="sr-only">
-            Actividades a revisar{kind ? `: ${ISSUE_LABELS[kind]}` : ''}, página {page} de {pages}
-          </caption>
-          <thead class="border-b border-border text-xs text-muted-foreground">
-            <tr>
-              <th scope="col" class="hidden px-3 py-3 sm:table-cell sm:px-4">
-                Fecha
-              </th>
-              <th scope="col" class="px-3 py-3 sm:px-4">
-                Actividad
-              </th>
-              <th scope="col" class="px-3 py-3 sm:px-4">
-                Aviso
-              </th>
-              <th scope="col" class="hidden px-4 py-3 sm:table-cell">
-                Detalle
-              </th>
-            </tr>
-          </thead>
-          <tbody class="tabular-nums">
-            {pageItems.map((i) => (
-              <tr class="border-t border-border">
-                <td class="hidden px-3 py-2.5 whitespace-nowrap sm:table-cell sm:px-4">
-                  {shortDate(i.activity.date)} {i.activity.date.slice(0, 4)}
-                </td>
-                <td class="px-3 py-2.5 sm:px-4">
-                  <a href={`/actividades/${i.activity.id}`} class="font-medium underline-offset-4 hover:underline">
-                    {i.activity.name}
-                  </a>
-                  <span class="block text-xs text-muted-foreground">
-                    <span class="sm:hidden">
-                      {shortDate(i.activity.date)} {i.activity.date.slice(0, 4)} ·{' '}
-                    </span>
-                    {activityLabel(i.activity.typeKey)}
-                    {i.activity.distanceKm > 0 ? ` · ${km(i.activity.distanceKm, 2)} km` : ''}
-                  </span>
-                </td>
-                <td class="px-3 py-2.5 sm:px-4">
-                  <span class="chip chip-warn">{ISSUE_LABELS[i.kind]}</span>
-                </td>
-                <td class="hidden px-4 py-2.5 sm:table-cell text-muted-foreground">
-                  {i.detail}
-                  {i.other && (
-                    <>
-                      {' '}
-                      (
-                      <a
-                        href={`/actividades/${i.other.id}`}
-                        class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                      >
-                        {i.other.name}
-                      </a>
-                      )
-                    </>
-                  )}
-                </td>
+      {shown.length === 0 ? (
+        <p class:list={[card, 'p-6 text-sm']}>
+          No quedan avisos de «{ISSUE_LABELS[kind!]}»: está todo revisado.{' '}
+          <a
+            href={kindHref()}
+            class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+          >
+            Ver todos los avisos
+          </a>
+        </p>
+      ) : (
+        <section class:list={[card, 'overflow-x-auto']} tabindex="0" aria-labelledby="tabla-calidad">
+          <table class="w-full text-left text-sm">
+            <caption id="tabla-calidad" class="sr-only">
+              Actividades a revisar{kind ? `: ${ISSUE_LABELS[kind]}` : ''}, página {page} de {pages}
+            </caption>
+            <thead class="border-b border-border text-xs whitespace-nowrap text-muted-foreground">
+              <tr>
+                <th scope="col" class="hidden px-3 py-3 sm:table-cell sm:px-4">
+                  Fecha
+                </th>
+                <th scope="col" class="px-3 py-3 sm:px-4">
+                  Actividad
+                </th>
+                <th scope="col" class="px-3 py-3 sm:px-4">
+                  {kind ? 'Por qué y qué hacer' : 'Aviso, por qué y qué hacer'}
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+            </thead>
+            <tbody class="tabular-nums">
+              {pageItems.map((i) => (
+                <tr class="border-t border-border align-top">
+                  <td class="hidden px-3 py-2.5 whitespace-nowrap sm:table-cell sm:px-4">
+                    {shortDate(i.activity.date)} {i.activity.date.slice(0, 4)}
+                    <span class="block text-xs text-muted-foreground">{time(i.activity)}</span>
+                  </td>
+                  <td class="px-3 py-2.5 sm:px-4">
+                    <a href={`/actividades/${i.activity.id}`} class="font-medium underline-offset-4 hover:underline">
+                      {i.activity.name}
+                    </a>
+                    <span class="block text-xs text-muted-foreground">
+                      <span class="sm:hidden">
+                        {shortDate(i.activity.date)} {i.activity.date.slice(0, 4)} {time(i.activity)} ·{' '}
+                      </span>
+                      {activityLabel(i.activity.typeKey)}
+                      {i.activity.distanceKm > 0 ? ` · ${km(i.activity.distanceKm, 2)} km` : ''} ·{' '}
+                      {hoursMinutes(i.activity.movingS)}
+                    </span>
+                  </td>
+                  <td class="px-3 py-2.5 sm:px-4">
+                    {!kind && <span class="chip chip-warn">{ISSUE_LABELS[i.kind]}</span>}
+                    <p class:list={['text-sm', !kind && 'mt-1']}>
+                      {i.detail}
+                      {i.other && (
+                        <>
+                          {' '}
+                          (
+                          <a
+                            href={`/actividades/${i.other.id}`}
+                            class="underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                          >
+                            {i.other.name}, {time(i.other)}
+                          </a>
+                          )
+                        </>
+                      )}
+                    </p>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      {ISSUE_ACTIONS[i.kind]}{' '}
+                      <a
+                        href={garminActivityUrl(i.activity.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                        data-no-loading
+                      >
+                        Abrir en Garmin ↗<span class="sr-only"> (se abre en otra pestaña)</span>
+                      </a>
+                    </p>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       <Pagination page={page} pages={pages} total={shown.length} pageSize={PAGE_SIZE} label="Paginación de avisos" />
     </div>
   )}
