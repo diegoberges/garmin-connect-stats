@@ -415,6 +415,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - `/comparador`:
   - tipo de actividad (incluido "Correr" = carrera + trail + cinta) y hasta 4 años;
   - del 1 de enero a hoy, km o tiempo por mes, acumulado anual y resumen por año.
+  - Veredicto arriba: el año en curso frente a cada año elegido en el mismo tramo ("↑ 18 % más que en 2025"), sin
+    verde ni rojo (más o menos volumen no es bueno ni malo por sí solo; `pctVs`, `volumeDir` en `compare.ts`). La
+    tabla compara el año en curso con el mismo tramo del anterior ("hasta el 29 de noviembre"), no con el año completo.
 
 ---
 

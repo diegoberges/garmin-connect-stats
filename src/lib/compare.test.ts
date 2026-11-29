@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cumulative, monthlyTotals, yearSummary, yearToDate } from './compare';
+import { pctVs, volumeDir, cumulative, monthlyTotals, yearSummary, yearToDate } from './compare';
 import type { Activity } from './garmin/types';
 
 const a = (date: string, km: number, movingS = 3000, avgHr?: number): Activity =>
@@ -46,5 +46,15 @@ describe('comparador', () => {
   it('año hasta la fecha', () => {
     expect(yearToDate(acts, 2026, '11-22').km).toBe(8);
     expect(yearToDate(acts, 2025, '11-22').km).toBe(36);
+  });
+});
+
+describe('comparador: frente a otro año', () => {
+  it('porcentaje y dirección sin juicio (±1 % es igual)', () => {
+    expect(pctVs(118, 100)).toBeCloseTo(18, 5);
+    expect(pctVs(5, 0)).toBeUndefined();
+    expect(volumeDir(18)).toBe('more');
+    expect(volumeDir(-0.5)).toBe('same');
+    expect(volumeDir(-12)).toBe('less');
   });
 });

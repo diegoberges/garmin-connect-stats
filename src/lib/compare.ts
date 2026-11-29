@@ -81,3 +81,14 @@ export function yearToDate(activities: Activity[], year: number, mmdd: string): 
     sessions: sel.length,
   };
 }
+
+/** Diferencia en % entre dos volúmenes (undefined si la referencia es 0). */
+export const pctVs = (cur: number, ref: number) => (ref > 0 ? ((cur - ref) / ref) * 100 : undefined);
+
+export type VolumeDir = 'more' | 'same' | 'less';
+
+/** "Más", "igual" (±1 %) o "menos" volumen que la referencia. Sin juicio: entrenar menos no es una alerta. */
+export function volumeDir(pct: number): VolumeDir {
+  if (Math.abs(pct) < 1) return 'same';
+  return pct > 0 ? 'more' : 'less';
+}
