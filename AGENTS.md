@@ -400,7 +400,11 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   filtra por `eventTypeKey === 'race'` en `getRaces`); mejor marca de 5K, 10K, media y
   maratón con trofeo; etiquetas por distancia (maratón > media > 10K > 5K).
   - Tiempos y ritmos sobre el **tiempo total** (`elapsedDuration`, con pausas), como Strava.
-  - VDOT de la marca frente al VO2máx estimado de las 4 semanas previas (no en trail ni ultra).
+  - Cada carrera frente a tu forma, en palabras (`formVerdict`): "↑ por encima", "≈ en línea" (±1 de VDOT) o
+    "↓ por debajo de tu forma", con el VDOT de la marca frente al VO2máx estimado de las 4 semanas previas debajo
+    (no en trail ni ultra). El método va plegado en "Cómo se compara con tu forma".
+  - En móvil, cada fila lleva nombre, tiempo y trofeo, y en una segunda línea la fecha, la distancia y la forma.
+  - Con `GARMIN_FIXTURES=1`, las carreras de 9,5 km o más cuentan como competición (las capturas no traen ninguna).
   - Calendario anual (`?anio=`) con los minutos de actividad por día y las competiciones destacadas.
 - `/calidad`: avisos de todo el historial (posibles duplicadas, carreras sin FC, errores de GPS, FC
   imposible), filtrables por tipo y paginados de 50 en 50. Son heurísticas: un aviso no es un error seguro.

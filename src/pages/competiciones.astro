@@ -14,11 +14,12 @@ import TrophyTip from '../components/TrophyTip.astro';
 import { clientFor, getAllActivities, getHrReference, getRaces, type Activity } from '../lib/garmin';
 import { addDays, isoDate, weekStart } from '../lib/dates';
 import { bestRaceIds, raceCategory, raceTime, type RaceCategory } from '../lib/races';
-import { analyzeRace, vo2Trend } from '../lib/progression';
+import { analyzeRace, formVerdict, vo2Trend } from '../lib/progression';
 import { yearCalendar } from '../lib/consistency';
 import { estimateHrParams } from '../lib/load';
 import { activityLabel, duration, int, km, pace, shortDate } from '../lib/format';
 import { card } from '../lib/ui';
+import Collapsible from '../components/Collapsible.astro';
 
 const client = clientFor(Astro.locals);
 const today = isoDate();
@@ -50,6 +51,15 @@ const trend = everything
   : [];
 const analysis = new Map((races ?? []).map((r) => [r.id, analyzeRace(r, trend)]));
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${km(Math.abs(v))}`;
+/** "↓ 9,2 por debajo de tu forma" (o "≈ en línea con tu forma") para una carrera con VDOT y forma conocidas */
+function formText(id: number): { text: string; cls: string } | undefined {
+  const diff = analysis.get(id)?.diff;
+  if (diff === undefined) return undefined;
+  const v = formVerdict(diff);
+  const amount = v.dir === 'inline' ? '' : `${km(Math.abs(diff))} `;
+  const cls = v.dir === 'above' ? 'text-green-400' : 'text-muted-foreground';
+  return { text: `${v.arrow} ${amount}${v.text}`, cls };
+}
 
 // Calendario anual (?anio=): años con actividad, el actual por defecto
 const calYears = [...new Set((everything ?? []).map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
@@ -172,15 +182,15 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
             <caption id="tabla-competiciones" class="sr-only">
               Competiciones por año
             </caption>
-            <thead class="border-b border-border text-xs text-muted-foreground">
+            <thead class="border-b border-border text-xs whitespace-nowrap text-muted-foreground">
               <tr>
-                <th scope="col" class="px-3 py-3 sm:px-4">
+                <th scope="col" class="hidden px-3 py-3 sm:table-cell sm:px-4">
                   Fecha
                 </th>
                 <th scope="col" class="px-4 py-3">
                   Competición
                 </th>
-                <th scope="col" class="px-4 py-3">
+                <th scope="col" class="hidden px-4 py-3 sm:table-cell">
                   Distancia
                 </th>
                 <th scope="col" class="px-4 py-3 text-right">
@@ -195,8 +205,8 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                 <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
                   Desnivel&nbsp;+
                 </th>
-                <th scope="col" class="hidden px-4 py-3 text-right md:table-cell">
-                  VDOT (vs forma)
+                <th scope="col" class="hidden px-4 py-3 md:table-cell">
+                  Frente a tu forma
                 </th>
               </tr>
             </thead>
@@ -213,7 +223,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                     const cat = raceCategory(r);
                     return (
                       <tr class="border-t border-border hover:bg-muted/50">
-                        <td class="px-4 py-2.5 whitespace-nowrap">{shortDate(r.date)}</td>
+                        <td class="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">{shortDate(r.date)}</td>
                         <td class="px-4 py-2.5">
                           <a
                             href={`/actividades/${r.id}?desde=competiciones`}
@@ -222,8 +232,19 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                             {r.name}
                           </a>
                           {!/^running$/.test(r.typeKey) && <span class="chip ml-2">{activityLabel(r.typeKey)}</span>}
+                          {/* En móvil, lo accesorio en una segunda línea: fecha, distancia y forma */}
+                          <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:hidden">
+                            <span class="whitespace-nowrap">{shortDate(r.date)}</span>
+                            <span class="whitespace-nowrap">
+                              {r.distanceKm > 0 ? `${km(r.distanceKm, 2)} km` : ''}
+                              {cat !== 'Otra' && <span class:list={['race-badge', CAT_CLASS[cat]]}>{cat}</span>}
+                            </span>
+                            {formText(r.id) && (
+                              <span class:list={['basis-full', formText(r.id)!.cls]}>{formText(r.id)!.text}</span>
+                            )}
+                          </span>
                         </td>
-                        <td class="px-4 py-2.5 whitespace-nowrap">
+                        <td class="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">
                           {r.distanceKm > 0 ? `${km(r.distanceKm, 2)} km` : '—'}
                           {cat !== 'Otra' && <span class:list={['race-badge', CAT_CLASS[cat]]}>{cat}</span>}
                         </td>
@@ -240,23 +261,17 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                         <td class="hidden px-4 py-2.5 text-right whitespace-nowrap sm:table-cell">
                           {r.elevationGainM ? `${int(r.elevationGainM)} m` : '—'}
                         </td>
-                        <td class="hidden px-4 py-2.5 text-right whitespace-nowrap md:table-cell">
-                          {analysis.get(r.id)?.raceVdot === undefined ? (
-                            '—'
+                        <td class="hidden px-4 py-2.5 md:table-cell">
+                          {formText(r.id) ? (
+                            <span class:list={['whitespace-nowrap', formText(r.id)!.cls]}>{formText(r.id)!.text}</span>
                           ) : (
-                            <>
-                              {km(analysis.get(r.id)!.raceVdot)}
-                              {analysis.get(r.id)!.diff !== undefined && (
-                                <span
-                                  class:list={[
-                                    'ml-1 text-xs',
-                                    analysis.get(r.id)!.diff! >= 0 ? 'text-green-400' : 'text-muted-foreground',
-                                  ]}
-                                >
-                                  ({signed(analysis.get(r.id)!.diff!)})
-                                </span>
-                              )}
-                            </>
+                            <span class="text-muted-foreground">—</span>
+                          )}
+                          {analysis.get(r.id)?.raceVdot !== undefined && (
+                            <span class="block text-xs text-muted-foreground">
+                              VDOT {km(analysis.get(r.id)!.raceVdot)}
+                              {analysis.get(r.id)!.diff !== undefined ? ` (${signed(analysis.get(r.id)!.diff!)})` : ''}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -268,11 +283,18 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
         </section>
       )}
       {races && races.length > 0 && (
-        <p class="max-w-prose text-xs text-muted-foreground">
-          Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava). VDOT: el de Daniels que da la marca;
-          entre paréntesis, frente a tu VO2máx estimado de las 4 semanas previas (positivo = rendiste por encima de lo
-          que indicaba tu forma). Orientativo; en trail o con mucho desnivel no es comparable.
-        </p>
+        <div class="text-xs text-muted-foreground">
+          <p>Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava).</p>
+          {[...analysis.values()].some((a) => a.diff !== undefined) && (
+            <Collapsible summary="Cómo se compara con tu forma" class="mt-1">
+              <p class="max-w-prose text-xs text-muted-foreground">
+                El VDOT de Daniels que da tu marca frente a tu VO2máx estimado de las 4 semanas previas a la carrera.
+                Con ±1 de diferencia se considera en línea (dentro del ruido de la estimación). Orientativo; en trail o
+                con mucho desnivel no es comparable y no se calcula.
+              </p>
+            </Collapsible>
+          )}
+        </div>
       )}
 
       {/* ---------- Calendario anual ---------- */}
