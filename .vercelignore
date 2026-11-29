@@ -1,0 +1,26 @@
+# Lo que nunca se sube a Vercel si se despliega a mano con la CLI (`vercel deploy`). Los despliegues normales
+# salen de GitHub y solo llevan lo que está en git; esto protege el caso manual, que sube la carpeta local.
+
+# Datos personales reales: capturas, FIT, mock grabado y secreto de desarrollo
+.data/
+
+# Informes e investigación locales (excluidos de git)
+reports/
+research_notes/
+.impeccable/
+
+# Variables de entorno locales
+.env
+.env.*
+!.env.example
+
+# Herramientas y salidas locales
+.agents/
+.claude/
+.codex/
+.vscode/
+.idea/
+.astro/
+dist/
+.vercel/
+node_modules/

@@ -238,7 +238,10 @@ cada respuesta GET correcta (JSON y ZIP del FIT) en `.data/mock/<hash de la key>
   se genera uno en `.data/app-secret`.
 - **`.data/` contiene datos personales reales** (capturas, FIT, secreto de dev). Está en `.gitignore`:
   no la subas, no la compartas y no envíes su contenido a servicios externos.
-- No pongas datos personales en URLs ni en servicios externos. Las teselas del mapa sí van a
+- `.vercelignore` excluye `.data/`, los informes locales y las variables de entorno: si alguna vez hay que desplegar a
+  mano con la CLI (`vercel deploy`), no se suben. Los despliegues normales salen de GitHub.
+- No pongas datos personales en URLs ni en servicios externos. Excepción: el enlace "Abrir en Garmin ↗" de Calidad lleva el id de
+  la actividad a la propia web de Garmin Connect (donde ya está), en una pestaña nueva y sin referrer. Las teselas del mapa sí van a
   OpenStreetMap/OpenTopoMap, que ven la zona del mapa (aceptado).
 - **Cabeceras de seguridad** (`lib/security-headers.ts`, aplicadas en `middleware.ts` a todas las respuestas):
   sin iframes (`frame-ancestors 'none'` + `X-Frame-Options`), `nosniff`, `Referrer-Policy`,
@@ -410,8 +413,12 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     (no en trail ni ultra). El método va plegado en "Cómo se compara con tu forma".
   - En móvil, cada fila lleva nombre, tiempo y trofeo, y en una segunda línea la fecha, la distancia y la forma.
   - Con `GARMIN_FIXTURES=1`, las carreras de 9,5 km o más cuentan como competición (las capturas no traen ninguna).
-- `/calidad`: avisos de todo el historial (posibles duplicadas, carreras sin FC, errores de GPS, FC
-  imposible), filtrables por tipo y paginados de 50 en 50. Son heurísticas: un aviso no es un error seguro.
+- `/calidad`: avisos de todo el historial (posibles duplicadas, errores de GPS y FC imposible; las carreras sin FC no
+  se avisan porque no tienen arreglo en Garmin), filtrables por tipo y paginados de 50 en 50. Son heurísticas: un aviso no es un error seguro.
+  - Cada aviso dice la medida frente a su umbral ("0 km en 10,1 min (umbral: 10 min)"), qué hacer en Garmin Connect
+    (`ISSUE_ACTIONS`) y enlaza a la actividad en Garmin ("Abrir en Garmin ↗"). Los umbrales, en "Cómo se detecta"
+    (exportados desde `data-quality.ts`). Resumen "N avisos en M actividades de T".
+  - Un tipo en la URL sin avisos se mantiene con "· 0" y dice "está todo revisado".
 - `/comparador`:
   - tipo de actividad (incluido "Correr" = carrera + trail + cinta) y hasta 4 años;
   - del 1 de enero a hoy: por mes, acumulado día a día con una línea en "hoy" (`dailyCumulative`, `xMarker`) y

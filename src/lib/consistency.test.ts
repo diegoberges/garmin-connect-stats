@@ -71,7 +71,7 @@ describe('calendario anual', () => {
 });
 
 describe('calidad de datos', () => {
-  it('detecta duplicadas, carreras sin FC, GPS y FC imposibles', () => {
+  it('detecta duplicadas, GPS y FC imposibles (no las carreras sin FC)', () => {
     const a = act('2017-05-28', { startLocal: '2017-05-28 09:00:00', distanceKm: 10.02 });
     const dup = act('2017-05-28', { startLocal: '2017-05-28 09:02:00', distanceKm: 10.05 });
     const otherSport = act('2017-05-28', { startLocal: '2017-05-28 09:01:00', typeKey: 'cycling', distanceKm: 10 });
@@ -85,12 +85,47 @@ describe('calidad de datos', () => {
     expect(kinds).toContain(`duplicate:${dup.id}`);
     expect(issues.find((i) => i.kind === 'duplicate')!.other!.id).toBe(a.id);
     expect(kinds).not.toContain(`duplicate:${otherSport.id}`);
-    expect(kinds).toContain(`no-hr:${noHr.id}`);
+    // Las carreras sin FC no se avisan: no tienen arreglo
+    expect(kinds.some((k) => k.endsWith(`:${noHr.id}`))).toBe(false);
     expect(kinds).toContain(`gps:${fast.id}`);
     expect(kinds).toContain(`gps:${zero.id}`);
     expect(kinds).not.toContain(`gps:${treadmill.id}`);
     expect(kinds).toContain(`hr:${hr.id}`);
     // Más recientes primero
     expect(issues[0].activity.date >= issues.at(-1)!.activity.date).toBe(true);
+  });
+});
+
+describe('calidad de datos: detalle con la medida y el umbral', () => {
+  it('cada aviso dice la medida frente a su umbral', async () => {
+    const { dataIssues, ISSUE_ACTIONS, garminActivityUrl } = await import('./data-quality');
+    const base = { name: 'x', typeKey: 'running', durationS: 3000, hrZonesS: [], bestEfforts: {}, isPr: false };
+    const acts = [
+      {
+        ...base,
+        id: 1,
+        startLocal: '2026-11-01 08:00:00',
+        date: '2026-11-01',
+        distanceKm: 10,
+        movingS: 3000,
+        avgHr: 150,
+        maxHr: 230,
+      },
+      {
+        ...base,
+        id: 2,
+        startLocal: '2026-11-02 08:00:00',
+        date: '2026-11-02',
+        distanceKm: 0,
+        movingS: 1800,
+        avgHr: 140,
+        maxHr: 160,
+      },
+    ] as unknown as Parameters<typeof dataIssues>[0];
+    const issues = dataIssues(acts);
+    expect(issues.find((i) => i.kind === 'hr')!.detail).toContain('límite: 220 ppm');
+    expect(issues.find((i) => i.kind === 'gps')!.detail).toMatch(/^0 km en 30,0 min .*umbral: 10 min/);
+    expect(ISSUE_ACTIONS.duplicate).toMatch(/Borra una/);
+    expect(garminActivityUrl(7)).toBe('https://connect.garmin.com/modern/activity/7');
   });
 });
