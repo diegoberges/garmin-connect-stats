@@ -10,12 +10,19 @@ interface Props {
 const { items, class: className } = Astro.props;
 ---
 
-<nav aria-label="En esta página" class:list={['flex flex-wrap items-center gap-x-3 text-sm sm:gap-x-4', className]}>
+<!-- En móvil, una sola línea que se desplaza de lado (como la barra superior) en vez de tres líneas de enlaces -->
+<nav
+  aria-label="En esta página"
+  class:list={[
+    'flex items-center gap-x-3 overflow-x-auto text-sm whitespace-nowrap sm:flex-wrap sm:gap-x-4',
+    className,
+  ]}
+>
   <span class="text-muted-foreground" aria-hidden="true">Ir a</span>
   {items.map((i) => (
     <a
       href={i.href}
-      class="inline-flex min-h-10 items-center underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground sm:min-h-8"
+      class="inline-flex min-h-10 shrink-0 items-center underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground sm:min-h-8"
       data-no-loading
     >
       {i.label}

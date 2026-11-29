@@ -6,7 +6,9 @@
  * todas de golpe en una sola tarea larga. Cada gráfica se pinta cuando se acerca a la pantalla y, entre
  * una y otra, se cede el hilo principal para que el navegador atienda clics y desplazamiento.
  */
-import ApexCharts from 'apexcharts';
+// ApexCharts (~265 KB comprimido) se pide solo cuando la primera gráfica se acerca a la pantalla: las páginas sin
+// gráficas (o con todas plegadas) no lo descargan. Los tipos y funciones que se cargan están en apex.ts.
+import type ApexCharts from 'apexcharts/core';
 import type { ChartSpec } from '../lib/chart-spec';
 import { buildOptions, type ChartEnv } from './chart-options';
 
@@ -41,12 +43,22 @@ function yieldToMain(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+let Apex: typeof ApexCharts | undefined;
+let apexLoading: Promise<void> | undefined;
+/** Descarga ApexCharts la primera vez que hace falta. */
+function loadApex(): Promise<void> {
+  apexLoading ??= import('./apex').then((m) => {
+    Apex = m.default;
+  });
+  return apexLoading;
+}
+
 function render(el: HTMLElement) {
   charts.get(el)?.destroy();
   const spec = JSON.parse(el.dataset.chart!) as ChartSpec;
   el.replaceChildren();
   const env = envFor(el);
-  const chart = new ApexCharts(el, buildOptions(spec, env));
+  const chart = new Apex!(el, buildOptions(spec, env));
   // Con dedo la leyenda no alterna series: que no quede como un botón enfocable que no hace nada
   void chart.render().then(() => {
     if (env.coarse) for (const item of el.querySelectorAll('.apexcharts-legend-series')) plainLegendItem(item);
@@ -75,8 +87,8 @@ function queue(el: HTMLElement) {
   pending.add(el);
   if (draining) return;
   draining = true;
-  // En una microtarea: así entran antes en la cola todas las que llegan juntas (p. ej. las visibles al cargar)
-  queueMicrotask(drainStep);
+  // Tras cargar ApexCharts (ya cargado: en una microtarea), así entran antes en la cola todas las que llegan juntas
+  void loadApex().then(drainStep);
 }
 
 // Cada gráfica se pinta al acercarse a la pantalla (con margen para que ya esté al llegar)
