@@ -12,6 +12,7 @@ import ChartCard from '../components/ChartCard.astro';
 import Collapsible from '../components/Collapsible.astro';
 import DataTable from '../components/DataTable.astro';
 import RangeSelector from '../components/RangeSelector.astro';
+import YearCalendar from '../components/YearCalendar.astro';
 import {
   clientFor,
   getActivities,
@@ -19,6 +20,7 @@ import {
   getAllActivities,
   getHrReference,
   getVo2Max,
+  isRace,
   type Activity,
   type ActivityTrack,
   type Vo2Point,
@@ -1058,7 +1060,7 @@ const ZONE_TONE: Record<FormZone, string> = {
         <h2 id="constancia" class={sectionTitle}>
           Constancia · todo el historial
         </h2>
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
           <div class:list={[card, 'p-4']}>
             <p class="type-label">Número de Eddington (carrera)</p>
             <p class="mt-1 type-kpi">{edd.value}</p>
@@ -1096,20 +1098,8 @@ const ZONE_TONE: Record<FormZone, string> = {
               .
             </p>
           </div>
-          <div class:list={[card, 'p-4']}>
-            <p class="text-sm text-muted-foreground">Calendario anual</p>
-            <p class="mt-1 text-sm">
-              Tus días de actividad y tus competiciones, año a año, en{' '}
-              <a
-                href="/competiciones#calendario"
-                class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-              >
-                Competiciones
-              </a>
-              .
-            </p>
-          </div>
         </div>
+        {everything && <YearCalendar activities={everything} races={everything.filter(isRace)} today={today} />}
         {!everything && (
           <p class="text-xs text-muted-foreground">
             No se ha podido cargar el historial completo: las rachas y el Eddington cubren solo el periodo cargado.

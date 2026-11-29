@@ -4,7 +4,7 @@
  * de cualquier deporte y de todo el historial, con la mejor marca en cada distancia estándar.
  * Tiempos y ritmos sobre el tiempo total (con pausas), como Strava. Cada carrera se compara con tu
  * forma de ese momento (VDOT de la marca frente al VO2máx estimado de las 4 semanas previas), y el
- * calendario anual muestra tus días de actividad con las competiciones destacadas.
+ * calendario anual de actividad está en Rendimiento › Constancia.
  */
 import Base from '../layouts/Base.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
@@ -12,13 +12,13 @@ import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import TrophyTip from '../components/TrophyTip.astro';
 import { clientFor, getAllActivities, getHrReference, getRaces, type Activity } from '../lib/garmin';
-import { addDays, isoDate, weekStart } from '../lib/dates';
-import { bestRaceIds, raceCategory, raceTime, type RaceCategory } from '../lib/races';
-import { analyzeRace, vo2Trend } from '../lib/progression';
-import { yearCalendar } from '../lib/consistency';
+import { isoDate } from '../lib/dates';
+import { bestRaceIds, CATEGORY_SLUG, categoryProgress, raceCategory, raceTime, type RaceCategory } from '../lib/races';
+import { analyzeRace, formVerdict, vo2Trend } from '../lib/progression';
 import { estimateHrParams } from '../lib/load';
 import { activityLabel, duration, int, km, pace, shortDate } from '../lib/format';
 import { card } from '../lib/ui';
+import Collapsible from '../components/Collapsible.astro';
 
 const client = clientFor(Astro.locals);
 const today = isoDate();
@@ -31,7 +31,7 @@ if (client) {
   try {
     [races, everything, hrRef] = await Promise.all([
       getRaces(client, today),
-      // Para la forma de cada carrera y el calendario: si falla, la lista se muestra igual
+      // Para la forma de cada carrera: si falla, la lista se muestra igual
       getAllActivities(client, today).catch(() => undefined),
       getHrReference(client).catch(() => undefined),
     ]);
@@ -50,50 +50,50 @@ const trend = everything
   : [];
 const analysis = new Map((races ?? []).map((r) => [r.id, analyzeRace(r, trend)]));
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${km(Math.abs(v))}`;
-
-// Calendario anual (?anio=): años con actividad, el actual por defecto
-const calYears = [...new Set((everything ?? []).map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
-const requestedYear = Number(Astro.url.searchParams.get('anio'));
-const calYear = calYears.includes(requestedYear) ? requestedYear : (calYears[0] ?? Number(today.slice(0, 4)));
-const raceIds = new Set((races ?? []).map((r) => r.id));
-const calendar = everything ? yearCalendar(everything, calYear, raceIds) : [];
-// Semanas (columnas) de lunes a domingo; cada celda es un día
-const firstMonday = weekStart(`${calYear}-01-01`);
-const calWeeks: { date: string; inYear: boolean }[][] = [];
-for (let w = firstMonday; w <= `${calYear}-12-31`; w = addDays(w, 7)) {
-  calWeeks.push(
-    Array.from({ length: 7 }, (_, i) => addDays(w, i)).map((date) => ({ date, inYear: date.startsWith(`${calYear}`) })),
-  );
-}
-const byDate = new Map(calendar.map((d) => [d.date, d]));
-/** Nivel 0–4 según los minutos del día. */
-function level(minutes: number): number {
-  if (minutes <= 0) return 0;
-  if (minutes < 30) return 1;
-  if (minutes < 60) return 2;
-  if (minutes < 90) return 3;
-  return 4;
-}
-const activeDays = calendar.filter((d) => d.minutes > 0).length;
-const yearRaces = (races ?? []).filter((r) => r.date.startsWith(`${calYear}`));
-const MONTH_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
-const yearHref = (y: number) => `?anio=${y}#calendario`;
-/** Mes que empieza en esa semana (la etiqueta va encima de su columna); la primera, siempre enero. */
-function monthLabel(week: { date: string; inYear: boolean }[], index: number): string {
-  const first = week.find((d) => d.inYear && d.date.endsWith('-01'));
-  if (first) return MONTH_SHORT[Number(first.date.slice(5, 7)) - 1];
-  return index === 0 ? MONTH_SHORT[0] : '';
+/** "↓ 9,2 por debajo de tu forma" (o "≈ en línea con tu forma") para una carrera con VDOT y forma conocidas */
+function formText(id: number): { text: string; cls: string } | undefined {
+  const diff = analysis.get(id)?.diff;
+  if (diff === undefined) return undefined;
+  const v = formVerdict(diff);
+  const amount = v.dir === 'inline' ? '' : `${km(Math.abs(diff))} `;
+  const cls = v.dir === 'above' ? 'text-green-400' : 'text-muted-foreground';
+  return { text: `${v.arrow} ${amount}${v.text}`, cls };
 }
 
 const bestRaces = bestRaceIds(races ?? []);
-const raceYears = [...new Set((races ?? []).map((r) => r.date.slice(0, 4)))];
 // De la más importante a la menos: maratón → media → 10K → 5K
 const CATEGORIES: Exclude<RaceCategory, 'Otra'>[] = ['Maratón', 'Media', '10K', '5K'];
-const bestByCat = CATEGORIES.map((cat) => ({
-  cat,
-  race: (races ?? []).find((r) => bestRaces.has(r.id) && raceCategory(r) === cat),
-  count: (races ?? []).filter((r) => raceCategory(r) === cat).length,
-}));
+const progress = CATEGORIES.map((cat) => ({ cat, p: categoryProgress(races ?? [], cat) })).filter(
+  (x): x is { cat: Exclude<RaceCategory, 'Otra'>; p: NonNullable<ReturnType<typeof categoryProgress>> } => !!x.p,
+);
+const catLabel = (cat: Exclude<RaceCategory, 'Otra'>) =>
+  cat === 'Media' ? 'media maratón' : cat === 'Maratón' ? 'maratón' : cat;
+const monthYear = (date: string) =>
+  new Intl.DateTimeFormat('es-ES', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${date}T12:00:00Z`))
+    .replace('.', '');
+// Filtro de la tabla por distancia (?distancia=10k)
+const distParam = Astro.url.searchParams.get('distancia');
+const distCat = CATEGORIES.find((c) => CATEGORY_SLUG[c] === distParam);
+const shownRaces = distCat ? (races ?? []).filter((r) => raceCategory(r) === distCat) : (races ?? []);
+const distHref = (cat?: Exclude<RaceCategory, 'Otra'>) => {
+  const q = new URLSearchParams(Astro.url.search);
+  if (cat) q.set('distancia', CATEGORY_SLUG[cat]);
+  else q.delete('distancia');
+  return `${q.size ? `?${q}` : Astro.url.pathname}#tabla`;
+};
+const shownYears = [...new Set(shownRaces.map((r) => r.date.slice(0, 4)))];
+const distItems = [
+  { href: distHref(), label: 'Todas', active: !distCat },
+  ...progress.map(({ cat }) => ({ href: distHref(cat), label: cat, active: cat === distCat })),
+];
+/** Columnas de las marcas según cuántas haya: una sola tarjeta no queda perdida en una rejilla de cuatro */
+const BEST_COLS: Record<number, string> = {
+  1: 'max-w-xl',
+  2: 'sm:grid-cols-2',
+  3: 'sm:grid-cols-3',
+  4: 'grid-cols-2 lg:grid-cols-4',
+};
 
 /** Clase de la etiqueta por distancia: de menos (5K) a más destacada (maratón) */
 const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
@@ -124,38 +124,41 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
     <ErrorState error={error} />
   ) : (
     <div class="space-y-6">
-      {/* Solo las distancias en las que has competido: una tarjeta con "—" no dice nada */}
-      {bestByCat.some((b) => b.race) && (
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {bestByCat
-            .filter((b) => b.race)
-            .map(({ cat, race, count }) => (
-              <div class:list={[card, 'p-4']}>
-                <p class="type-label">
-                  Mejor {cat === 'Media' ? 'media maratón' : cat === 'Maratón' ? 'maratón' : cat}
-                </p>
-                {race ? (
-                  <>
-                    <p class="mt-1 type-kpi">{duration(raceTime(race))}</p>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                      {pace(raceTime(race) / race.distanceKm)} /km ·{' '}
-                      <a
-                        href={`/actividades/${race.id}?desde=competiciones`}
-                        class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                        title={race.name}
-                      >
-                        {shortDate(race.date)} {race.date.slice(0, 4)}
-                      </a>
-                    </p>
-                    <p class="text-xs text-muted-foreground">
-                      {count} {count === 1 ? 'competición' : 'competiciones'}
-                    </p>
-                  </>
+      {/* Solo las distancias en las que has competido, con cuánto bajaste respecto a tu marca anterior */}
+      {progress.length > 0 && (
+        <div class:list={['grid gap-4', BEST_COLS[progress.length]]}>
+          {progress.map(({ cat, p }) => (
+            <div class:list={[card, 'p-4']}>
+              <p class="type-label">Mejor {catLabel(cat)}</p>
+              <p class="mt-1 type-kpi">{duration(raceTime(p.best))}</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                {pace(raceTime(p.best) / p.best.distanceKm)} /km ·{' '}
+                <a
+                  href={`/actividades/${p.best.id}?desde=competiciones`}
+                  class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                  title={p.best.name}
+                >
+                  {shortDate(p.best.date)} {p.best.date.slice(0, 4)}
+                </a>
+              </p>
+              <p class="mt-1 text-xs">
+                {p.previousBest && p.improvementS !== undefined ? (
+                  <span class="text-green-400">
+                    ↑ {duration(p.improvementS)} menos que tu marca anterior ({monthYear(p.previousBest.date)})
+                  </span>
                 ) : (
-                  <p class="mt-1 type-kpi text-muted-foreground">—</p>
+                  <span class="text-muted-foreground">Tu primera marca en esta distancia</span>
                 )}
-              </div>
-            ))}
+              </p>
+              <a
+                href={distHref(cat)}
+                class="mt-1 inline-block text-xs text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground"
+                data-no-loading
+              >
+                Ver {p.count === 1 ? 'la competición' : `las ${p.count} competiciones`} de {catLabel(cat)}
+              </a>
+            </div>
+          ))}
         </div>
       )}
 
@@ -167,258 +170,137 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
           evento «Competición».
         </p>
       ) : (
-        <section class:list={[card, 'overflow-x-auto']} tabindex="0" aria-labelledby="tabla-competiciones">
-          <table class="w-full text-left text-sm">
-            <caption id="tabla-competiciones" class="sr-only">
-              Competiciones por año
-            </caption>
-            <thead class="border-b border-border text-xs text-muted-foreground">
-              <tr>
-                <th scope="col" class="px-3 py-3 sm:px-4">
-                  Fecha
-                </th>
-                <th scope="col" class="px-4 py-3">
-                  Competición
-                </th>
-                <th scope="col" class="px-4 py-3">
-                  Distancia
-                </th>
-                <th scope="col" class="px-4 py-3 text-right">
-                  Tiempo
-                </th>
-                <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
-                  Ritmo
-                </th>
-                <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
-                  FC media
-                </th>
-                <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
-                  Desnivel&nbsp;+
-                </th>
-                <th scope="col" class="hidden px-4 py-3 text-right md:table-cell">
-                  VDOT (vs forma)
-                </th>
-              </tr>
-            </thead>
-            {raceYears.map((year) => (
-              <tbody class="tabular-nums">
-                <tr class="bg-muted/50">
-                  <th colspan="8" scope="rowgroup" class="px-4 py-1.5 text-xs font-semibold text-muted-foreground">
-                    {year} · {races.filter((r) => r.date.startsWith(year)).length}
+        <div id="tabla" class="scroll-mt-4 space-y-3">
+          {progress.length > 0 && <FilterGroup items={distItems} label="Distancia" size="sm" />}
+          <section class:list={[card, 'overflow-x-auto']} tabindex="0" aria-labelledby="tabla-competiciones">
+            <table class="w-full text-left text-sm">
+              <caption id="tabla-competiciones" class="sr-only">
+                Competiciones por año
+              </caption>
+              <thead class="border-b border-border text-xs whitespace-nowrap text-muted-foreground">
+                <tr>
+                  <th scope="col" class="hidden px-3 py-3 sm:table-cell sm:px-4">
+                    Fecha
+                  </th>
+                  <th scope="col" class="px-4 py-3">
+                    Competición
+                  </th>
+                  <th scope="col" class="hidden px-4 py-3 sm:table-cell">
+                    Distancia
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-right">
+                    Tiempo
+                  </th>
+                  <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
+                    Ritmo
+                  </th>
+                  <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
+                    FC media
+                  </th>
+                  <th scope="col" class="hidden px-4 py-3 text-right sm:table-cell">
+                    Desnivel&nbsp;+
+                  </th>
+                  <th scope="col" class="hidden px-4 py-3 md:table-cell">
+                    Frente a tu forma
                   </th>
                 </tr>
-                {races
-                  .filter((r) => r.date.startsWith(year))
-                  .map((r) => {
-                    const cat = raceCategory(r);
-                    return (
-                      <tr class="border-t border-border hover:bg-muted/50">
-                        <td class="px-4 py-2.5 whitespace-nowrap">{shortDate(r.date)}</td>
-                        <td class="px-4 py-2.5">
-                          <a
-                            href={`/actividades/${r.id}?desde=competiciones`}
-                            class="font-medium underline-offset-4 hover:underline"
-                          >
-                            {r.name}
-                          </a>
-                          {!/^running$/.test(r.typeKey) && <span class="chip ml-2">{activityLabel(r.typeKey)}</span>}
-                        </td>
-                        <td class="px-4 py-2.5 whitespace-nowrap">
-                          {r.distanceKm > 0 ? `${km(r.distanceKm, 2)} km` : '—'}
-                          {cat !== 'Otra' && <span class:list={['race-badge', CAT_CLASS[cat]]}>{cat}</span>}
-                        </td>
-                        <td class="px-3 py-2.5 text-right sm:px-4">
-                          <span class="inline-flex items-center justify-end gap-2 whitespace-nowrap">
-                            {bestRaces.has(r.id) && <TrophyTip label={`Mejor ${cat}`} />}
-                            <span class="font-semibold">{duration(raceTime(r))}</span>
-                          </span>
-                        </td>
-                        <td class="hidden px-4 py-2.5 text-right whitespace-nowrap sm:table-cell">
-                          {r.distanceKm > 0.5 ? `${pace(raceTime(r) / r.distanceKm)} /km` : '—'}
-                        </td>
-                        <td class="hidden px-4 py-2.5 text-right sm:table-cell">{int(r.avgHr)}</td>
-                        <td class="hidden px-4 py-2.5 text-right whitespace-nowrap sm:table-cell">
-                          {r.elevationGainM ? `${int(r.elevationGainM)} m` : '—'}
-                        </td>
-                        <td class="hidden px-4 py-2.5 text-right whitespace-nowrap md:table-cell">
-                          {analysis.get(r.id)?.raceVdot === undefined ? (
-                            '—'
-                          ) : (
-                            <>
-                              {km(analysis.get(r.id)!.raceVdot)}
-                              {analysis.get(r.id)!.diff !== undefined && (
-                                <span
-                                  class:list={[
-                                    'ml-1 text-xs',
-                                    analysis.get(r.id)!.diff! >= 0 ? 'text-green-400' : 'text-muted-foreground',
-                                  ]}
-                                >
-                                  ({signed(analysis.get(r.id)!.diff!)})
-                                </span>
+              </thead>
+              {shownYears.map((year) => (
+                <tbody class="tabular-nums">
+                  <tr class="bg-muted/50">
+                    <th colspan="8" scope="rowgroup" class="px-4 py-1.5 text-xs font-semibold text-muted-foreground">
+                      {year} · {shownRaces.filter((r) => r.date.startsWith(year)).length}
+                    </th>
+                  </tr>
+                  {shownRaces
+                    .filter((r) => r.date.startsWith(year))
+                    .map((r) => {
+                      const cat = raceCategory(r);
+                      return (
+                        <tr class="border-t border-border hover:bg-muted/50">
+                          <td class="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">{shortDate(r.date)}</td>
+                          <td class="px-4 py-2.5">
+                            <a
+                              href={`/actividades/${r.id}?desde=competiciones`}
+                              class="font-medium underline-offset-4 hover:underline"
+                            >
+                              {r.name}
+                            </a>
+                            {!/^running$/.test(r.typeKey) && <span class="chip ml-2">{activityLabel(r.typeKey)}</span>}
+                            {/* En móvil, lo accesorio en una segunda línea: fecha, distancia y forma */}
+                            <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:hidden">
+                              <span class="whitespace-nowrap">{shortDate(r.date)}</span>
+                              <span class="whitespace-nowrap">
+                                {r.distanceKm > 0 ? `${km(r.distanceKm, 2)} km` : ''}
+                                {cat !== 'Otra' && <span class:list={['race-badge', CAT_CLASS[cat]]}>{cat}</span>}
+                              </span>
+                              {formText(r.id) && (
+                                <span class:list={['basis-full', formText(r.id)!.cls]}>{formText(r.id)!.text}</span>
                               )}
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            ))}
-          </table>
-        </section>
+                            </span>
+                          </td>
+                          <td class="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">
+                            {r.distanceKm > 0 ? `${km(r.distanceKm, 2)} km` : '—'}
+                            {cat !== 'Otra' && <span class:list={['race-badge', CAT_CLASS[cat]]}>{cat}</span>}
+                          </td>
+                          <td class="px-3 py-2.5 text-right sm:px-4">
+                            <span class="inline-flex items-center justify-end gap-2 whitespace-nowrap">
+                              {bestRaces.has(r.id) && <TrophyTip label={`Mejor ${cat}`} />}
+                              <span class="font-semibold">{duration(raceTime(r))}</span>
+                            </span>
+                          </td>
+                          <td class="hidden px-4 py-2.5 text-right whitespace-nowrap sm:table-cell">
+                            {r.distanceKm > 0.5 ? `${pace(raceTime(r) / r.distanceKm)} /km` : '—'}
+                          </td>
+                          <td class="hidden px-4 py-2.5 text-right sm:table-cell">{int(r.avgHr)}</td>
+                          <td class="hidden px-4 py-2.5 text-right whitespace-nowrap sm:table-cell">
+                            {r.elevationGainM ? `${int(r.elevationGainM)} m` : '—'}
+                          </td>
+                          <td class="hidden px-4 py-2.5 md:table-cell">
+                            {formText(r.id) ? (
+                              <span class:list={['whitespace-nowrap', formText(r.id)!.cls]}>
+                                {formText(r.id)!.text}
+                              </span>
+                            ) : (
+                              <span class="text-muted-foreground">—</span>
+                            )}
+                            {analysis.get(r.id)?.raceVdot !== undefined && (
+                              <span class="block text-xs text-muted-foreground">
+                                VDOT {km(analysis.get(r.id)!.raceVdot)}
+                                {analysis.get(r.id)!.diff !== undefined
+                                  ? ` (${signed(analysis.get(r.id)!.diff!)})`
+                                  : ''}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              ))}
+            </table>
+          </section>
+        </div>
       )}
       {races && races.length > 0 && (
-        <p class="max-w-prose text-xs text-muted-foreground">
-          Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava). VDOT: el de Daniels que da la marca;
-          entre paréntesis, frente a tu VO2máx estimado de las 4 semanas previas (positivo = rendiste por encima de lo
-          que indicaba tu forma). Orientativo; en trail o con mucho desnivel no es comparable.
-        </p>
-      )}
-
-      {/* ---------- Calendario anual ---------- */}
-      {everything && calYears.length > 0 && (
-        <section id="calendario" class:list={[card, 'scroll-mt-4 p-4']} aria-labelledby="calendario-titulo">
-          <div class="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 id="calendario-titulo" class="type-card">
-              Calendario {calYear}
-            </h2>
-            <FilterGroup
-              items={calYears.map((y) => ({ href: yearHref(y), label: String(y), active: y === calYear }))}
-              label="Año del calendario"
-              size="sm"
-            />
-          </div>
-          <p class="text-sm text-muted-foreground">
-            {activeDays} días con actividad · {yearRaces.length}{' '}
-            {yearRaces.length === 1 ? 'competición' : 'competiciones'} (con borde ámbar)
-          </p>
-          <div class="cal-wrap mt-3 overflow-x-auto pb-1">
-            <div
-              class="cal-grid"
-              role="img"
-              aria-label={`Calendario de ${calYear}: ${activeDays} días con actividad y ${yearRaces.length} competiciones`}
-            >
-              {calWeeks.map((week, wi) => (
-                <div class="cal-week">
-                  <span class="cal-month" aria-hidden="true">
-                    {monthLabel(week, wi)}
-                  </span>
-                  {week.map((d) => {
-                    const day = byDate.get(d.date);
-                    return (
-                      <span
-                        class:list={[
-                          'cal-day',
-                          !d.inYear && 'cal-out',
-                          d.inYear && `cal-l${level(day?.minutes ?? 0)}`,
-                          day?.race && 'cal-race',
-                        ]}
-                        title={
-                          d.inYear
-                            ? `${shortDate(d.date)}: ${day && day.minutes > 0 ? `${Math.round(day.minutes)} min` : 'sin actividad'}${day?.race ? ' · competición' : ''}`
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-          <div
-            class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
-            aria-hidden="true"
-          >
-            <span class="flex items-center gap-1">
-              Menos <span class="cal-day cal-l0" /> <span class="cal-day cal-l1" /> <span class="cal-day cal-l2" />{' '}
-              <span class="cal-day cal-l3" /> <span class="cal-day cal-l4" /> Más (minutos)
-            </span>
-            <span class="flex items-center gap-1">
-              <span class="cal-day cal-l2 cal-race" /> Competición
-            </span>
-          </div>
-        </section>
+        <div class="text-xs text-muted-foreground">
+          <p>Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava).</p>
+          {[...analysis.values()].some((a) => a.diff !== undefined) && (
+            <Collapsible summary="Cómo se compara con tu forma" class="mt-1">
+              <p class="max-w-prose text-xs text-muted-foreground">
+                El VDOT de Daniels que da tu marca frente a tu VO2máx estimado de las 4 semanas previas a la carrera.
+                Con ±1 de diferencia se considera en línea (dentro del ruido de la estimación). Orientativo; en trail o
+                con mucho desnivel no es comparable y no se calcula.
+              </p>
+            </Collapsible>
+          )}
+        </div>
       )}
     </div>
   )}
 </Base>
 
 <style>
-  /* Calendario anual: columnas = semanas (lunes arriba), celdas = días; colores fijados aquí */
-  .cal-grid {
-    display: flex;
-    gap: 3px;
-    width: max-content;
-  }
-  .cal-week {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .cal-month {
-    height: 0.875rem;
-    width: 0.75rem;
-    font-size: 0.625rem;
-    line-height: 0.875rem;
-    white-space: nowrap;
-    color: #a1a1aa;
-  }
-  .cal-day {
-    display: inline-block;
-    width: 0.75rem;
-    height: 0.75rem;
-    border-radius: 0;
-  }
-  .cal-out {
-    visibility: hidden;
-  }
-  .cal-l0 {
-    background: #3f3f46;
-  }
-  .cal-l1 {
-    background: #1e3a5f;
-  }
-  .cal-l2 {
-    background: #1c5cab;
-  }
-  .cal-l3 {
-    background: #3987e5;
-  }
-  .cal-l4 {
-    background: #86b6ef;
-  }
-  .cal-race {
-    outline: 2px solid #fbbf24;
-    outline-offset: 1px;
-  }
-  /* Si el año no cabe en una fila (móvil), se parte en dos medias filas de 27 semanas con celdas fluidas:
-     se ve entero sin desplazarse de lado */
-  .cal-wrap {
-    container-type: inline-size;
-  }
-  @container (width < 50rem) {
-    .cal-grid {
-      display: grid;
-      grid-template-columns: repeat(27, minmax(0, 1fr));
-      gap: 0.75rem 2px;
-      width: 100%;
-      max-width: 27rem;
-      padding-right: 0.75rem; /* la etiqueta del último mes sobresale de su columna */
-    }
-    .cal-week {
-      gap: 2px;
-    }
-    .cal-week .cal-day {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 1;
-    }
-    .cal-month {
-      width: auto;
-      overflow: visible;
-    }
-  }
-
   /* Etiquetas de distancia: intensidad creciente de 5K a maratón */
   .race-badge {
     display: inline-block;

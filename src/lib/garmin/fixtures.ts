@@ -88,7 +88,15 @@ function serveActivitySearch(file: string, searchParams: URLSearchParams): Respo
         distance: Number(a.distance) * f,
       };
     };
-    const history = [...base, ...base.map((a) => shift(a, 1, 0.85)), ...base.map((a) => shift(a, 2, 0.7))];
+    // Las capturas no traen competiciones: las carreras de 9,5 km o más hacen de competición, para que
+    // /competiciones y los récords tengan contenido en desarrollo
+    const asRace = (a: Record<string, unknown>) =>
+      /run/.test(String((a.activityType as { typeKey?: string } | undefined)?.typeKey)) && Number(a.distance) >= 9_500
+        ? { ...a, eventType: { typeKey: 'race' } }
+        : a;
+    const history = [...base, ...base.map((a) => shift(a, 1, 0.85)), ...base.map((a) => shift(a, 2, 0.7))].map(asRace);
+    if (searchParams.get('eventType') === 'race')
+      return page(history.filter((a) => (a.eventType as { typeKey?: string } | undefined)?.typeKey === 'race'));
     return page(history);
   }
   // Búsqueda por periodo: la captura (~30 días) se repite hacia atrás en bloques de semanas completas

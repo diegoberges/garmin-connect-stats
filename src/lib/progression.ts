@@ -123,3 +123,15 @@ export function analyzeRace(race: Activity, trend: Vo2EstimatePoint[]): RaceAnal
   const shape = vo2At(trend, race.date);
   return { raceVdot, shape, diff: raceVdot !== undefined && shape !== undefined ? raceVdot - shape : undefined };
 }
+
+/** Margen de VDOT para decir "en línea con tu forma" (por debajo, la diferencia está dentro del ruido). */
+export const FORM_MARGIN = 1;
+
+export type FormVerdict = { dir: 'above' | 'inline' | 'below'; arrow: string; text: string };
+
+/** La carrera frente a tu forma, en palabras: "por encima", "en línea" o "por debajo" (±1 de VDOT). */
+export function formVerdict(diff: number): FormVerdict {
+  if (diff >= FORM_MARGIN) return { dir: 'above', arrow: '↑', text: 'por encima de tu forma' };
+  if (diff <= -FORM_MARGIN) return { dir: 'below', arrow: '↓', text: 'por debajo de tu forma' };
+  return { dir: 'inline', arrow: '≈', text: 'en línea con tu forma' };
+}

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { predictTime, vdot } from './efficiency';
 import type { Activity } from './garmin/types';
-import { analyzeRace, isVo2Candidate, predictionTrend, vo2At, vo2AtSpeed, vo2FromRun, vo2Trend } from './progression';
+import {
+  formVerdict,
+  analyzeRace,
+  isVo2Candidate,
+  predictionTrend,
+  vo2At,
+  vo2AtSpeed,
+  vo2FromRun,
+  vo2Trend,
+} from './progression';
 import { raceTime } from './races';
 
 const run = (date: string, over: Partial<Activity> = {}): Activity => ({
@@ -92,5 +101,14 @@ describe('competiciones', () => {
     expect(a.diff).toBeCloseTo(a.raceVdot! - a.shape!, 5);
     expect(analyzeRace(run('2026-10-12', { typeKey: 'cycling' }), trend).raceVdot).toBeUndefined();
     expect(analyzeRace(run('2026-10-12', { typeKey: 'trail_running' }), trend).raceVdot).toBeUndefined();
+  });
+});
+
+describe('carrera frente a la forma, en palabras', () => {
+  it('por encima, en línea o por debajo con un margen de 1 de VDOT', () => {
+    expect(formVerdict(1.2).dir).toBe('above');
+    expect(formVerdict(0.6).dir).toBe('inline');
+    expect(formVerdict(-0.9).dir).toBe('inline');
+    expect(formVerdict(-3.2)).toEqual({ dir: 'below', arrow: '↓', text: 'por debajo de tu forma' });
   });
 });
