@@ -238,6 +238,8 @@ cada respuesta GET correcta (JSON y ZIP del FIT) en `.data/mock/<hash de la key>
   se genera uno en `.data/app-secret`.
 - **`.data/` contiene datos personales reales** (capturas, FIT, secreto de dev). Está en `.gitignore`:
   no la subas, no la compartas y no envíes su contenido a servicios externos.
+- `.vercelignore` excluye `.data/`, los informes locales y las variables de entorno: si alguna vez hay que desplegar a
+  mano con la CLI (`vercel deploy`), no se suben. Los despliegues normales salen de GitHub.
 - No pongas datos personales en URLs ni en servicios externos. Las teselas del mapa sí van a
   OpenStreetMap/OpenTopoMap, que ven la zona del mapa (aceptado).
 - **Cabeceras de seguridad** (`lib/security-headers.ts`, aplicadas en `middleware.ts` a todas las respuestas):
