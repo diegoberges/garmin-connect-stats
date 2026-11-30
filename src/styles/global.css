@@ -155,9 +155,40 @@ html {
    de shadcn, sin neones. Todo en este bloque para poder ajustarlo de una vez.
    ===================================================================================== */
 @theme {
-  --font-sans: "Geist Mono Variable", ui-monospace, monospace;
-  --font-display: "Orbitron", "Geist Mono Variable", sans-serif;
-  --font-pixel: "VT323", ui-monospace, monospace;
+  --font-sans: "Geist Mono Variable", "Geist Mono Fallback", ui-monospace, monospace;
+  --font-display: "Orbitron", "Orbitron Fallback", "Geist Mono Variable", sans-serif;
+  --font-pixel: "VT323", "VT323 Fallback", ui-monospace, monospace;
+}
+
+/* Fuentes de reserva con las medidas de las de la web (ancho medio, ascendente y descendente medidos en los
+   woff2 y en las del sistema), para que el texto no cambie de tamaño ni salte cuando llega la fuente
+   definitiva. Las métricas van divididas por size-adjust, como hacen Next.js y Capsize.
+   Menlo (macOS/iOS) y Courier New (Windows) tienen casi el mismo ancho: comparten valores. */
+@font-face {
+  font-family: "Geist Mono Fallback";
+  src: local("Menlo"), local("Courier New");
+  size-adjust: 99.7%;
+  ascent-override: 100.8%;
+  descent-override: 29.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Orbitron Fallback";
+  src: local("Arial Black"), local("Arial-Black");
+  font-weight: 700 900;
+  size-adjust: 104.6%;
+  ascent-override: 96.7%;
+  descent-override: 23.2%;
+  line-gap-override: 0%;
+}
+/* VT323 es mucho más estrecha que cualquier monoespaciada del sistema: se reduce la reserva un tercio */
+@font-face {
+  font-family: "VT323 Fallback";
+  src: local("Menlo"), local("Courier New");
+  size-adjust: 66.4%;
+  ascent-override: 120.5%;
+  descent-override: 30.1%;
+  line-gap-override: 0%;
 }
 :root {
   --radius: 0px;
