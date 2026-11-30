@@ -508,6 +508,10 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Cambiar un filtro de la misma página reemplaza la entrada del historial; el ancla se recuerda en sessionStorage y
     tampoco va en la URL (los "Ir a" bajan sin escribir el `#`).
   - Para navegar desde código (filas pulsables), `navigate()` de `scripts/view-state.ts`.
+- **Fuentes**: las de la primera pantalla se precargan (`Base.astro`) y cada una tiene una reserva del sistema con sus
+  medidas (`Geist Mono Fallback`, `Orbitron Fallback`, `VT323 Fallback` en `global.css`: `size-adjust` y
+  `ascent/descent-override` medidos en los woff2), para que el texto no salte al llegar la definitiva. Si cambias
+  una fuente, vuelve a medirlas.
 - **404**: `pages/404.astro` y la actividad no encontrada usan `NotFound` (código en LED y enlaces a las secciones).
 - **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → forma en Rendimiento, VO2máx →
   VO2máx estimado, minutos de intensidad → Actividades, Estado de forma → Recuperación en Salud, Volumen → Comparador,
