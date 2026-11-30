@@ -4,6 +4,7 @@
  * Usa todo el historial (en memoria 6 h por usuario).
  */
 import Base from '../layouts/Base.astro';
+import RelatedLink from '../components/RelatedLink.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
@@ -51,7 +52,7 @@ const types = [...counts.entries()].sort((a, b) => b[1] - a[1]);
 const isRunType = (k: string) => /run/.test(k);
 const runCount = all.filter((a) => isRunType(a.typeKey)).length;
 
-const tipoParam = Astro.url.searchParams.get('tipo');
+const tipoParam = Astro.locals.query.get('tipo');
 const tipo = tipoParam && /^[a-z0-9_]+$/i.test(tipoParam) ? tipoParam : runCount ? RUN : ALL;
 const activities =
   tipo === ALL ? all : tipo === RUN ? all.filter((a) => isRunType(a.typeKey)) : all.filter((a) => a.typeKey === tipo);
@@ -61,14 +62,14 @@ const typeTitle = tipo === RUN ? 'Correr' : tipo === ALL ? 'Todas las actividade
 
 // ---------- Años ----------
 const availableYears = [...new Set(activities.map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
-const yearsParam = (Astro.url.searchParams.get('anios') ?? '')
+const yearsParam = (Astro.locals.query.get('anios') ?? '')
   .split(',')
   .map(Number)
   .filter((y) => availableYears.includes(y));
 const years = (yearsParam.length ? yearsParam : availableYears.slice(0, 3)).slice(0, MAX_YEARS).sort((a, b) => a - b);
 
 const hrefWith = (changes: Record<string, string | undefined>) => {
-  const params = new URLSearchParams(Astro.url.search);
+  const params = new URLSearchParams(Astro.locals.query);
   for (const [k, v] of Object.entries(changes)) {
     if (v === undefined) params.delete(k);
     else params.set(k, v);
@@ -93,7 +94,7 @@ const yearItems = [...availableYears]
 
 // ---------- Métrica (?metrica=km|tiempo|sesiones) ----------
 type Metric = 'km' | 'tiempo' | 'sesiones';
-const metricParam = Astro.url.searchParams.get('metrica');
+const metricParam = Astro.locals.query.get('metrica');
 const metrics: Metric[] = byDistance ? ['km', 'tiempo', 'sesiones'] : ['tiempo', 'sesiones'];
 const metricKey: Metric = metrics.includes(metricParam as Metric) ? (metricParam as Metric) : metrics[0];
 const METRIC_LABEL: Record<Metric, string> = { km: 'Kilómetros', tiempo: 'Tiempo', sesiones: 'Sesiones' };
@@ -281,6 +282,9 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
           <FilterGroup items={metricItems} label="Qué comparar" />
         </div>
       </div>
+      <RelatedLink href={`/actividades?tipo=${tipo}`} class="-mt-3">
+        Las sesiones de {tipo === ALL ? 'todas tus actividades' : typeTitle.toLowerCase()}, en Actividades
+      </RelatedLink>
 
       {years.length === 0 ? (
         <p class:list={[card, 'p-6 text-sm text-muted-foreground']}>Elige al menos un año.</p>

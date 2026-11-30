@@ -1,5 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
+import RelatedLink from '../../components/RelatedLink.astro';
 import ConnectPrompt from '../../components/ConnectPrompt.astro';
 import ErrorState from '../../components/ErrorState.astro';
 import StatCard from '../../components/StatCard.astro';
@@ -33,9 +34,9 @@ const ALL = 'todas';
 /** Carrera, trail y cinta juntos (como en el Comparador). */
 const RUN = 'correr';
 const isRunType = (k: string) => /run/.test(k);
-const requested = Number(Astro.url.searchParams.get('semanas'));
+const requested = Number(Astro.locals.query.get('semanas'));
 const weeks = WEEK_OPTIONS.some((o) => o.value === requested) ? requested : 12;
-const tipoParam = Astro.url.searchParams.get('tipo') ?? ALL;
+const tipoParam = Astro.locals.query.get('tipo') ?? ALL;
 const tipo = /^[a-z0-9_]+$/i.test(tipoParam) ? tipoParam : ALL;
 
 const client = clientFor(Astro.locals);
@@ -80,7 +81,7 @@ function menuLabel(key: string): string {
   return activityLabel(key);
 }
 const typeHref = (t: string) => {
-  const params = new URLSearchParams(Astro.url.search);
+  const params = new URLSearchParams(Astro.locals.query);
   params.delete('pagina');
   if (t === ALL) params.delete('tipo');
   else params.set('tipo', t);
@@ -104,7 +105,7 @@ const quickTypes = quickKeys.map((k) => ({
 }));
 const PAGE_SIZE = 20;
 const pages = Math.max(1, Math.ceil(activities.length / PAGE_SIZE));
-const page = Math.min(Math.max(1, Math.floor(Number(Astro.url.searchParams.get('pagina'))) || 1), pages);
+const page = Math.min(Math.max(1, Math.floor(Number(Astro.locals.query.get('pagina'))) || 1), pages);
 const pageItems = activities.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 // El detalle recibe el contexto de esta lista: para volver a ella y moverse por sus sesiones
 const detailParams = new URLSearchParams();
@@ -263,6 +264,11 @@ const speedText = (v?: number) => (v === undefined ? '—' : kind === 'cycling' 
   </div>
   {client && !error && quickTypes.length > 2 && (
     <FilterGroup class="-mt-3 mb-6" size="sm" label="Tipo de actividad" items={quickTypes} />
+  )}
+  {client && !error && activities.length > 0 && (
+    <RelatedLink href={tipo === ALL ? '/comparador?tipo=todas' : `/comparador?tipo=${tipo}`} class="-mt-3 mb-6">
+      {tipo === ALL ? 'Todas tus actividades' : title} frente a otros años, en el Comparador
+    </RelatedLink>
   )}
 
   {!client ? (

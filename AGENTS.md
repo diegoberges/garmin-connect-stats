@@ -500,10 +500,23 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     unos 40 px de alto.
 - **Colores críticos** (trofeo, etiquetas de competición): van fijados en el propio componente con
   `<style>`, no con clases que dependan de que Tailwind las genere.
+- **URLs limpias** (`lib/view-state.ts` + `scripts/view-state.ts`): los filtros no se ven en la barra. Los enlaces
+  siguen llevando sus parámetros (`?semanas=12`, lo que funciona sin JS); al pulsarlos se guardan en la cookie
+  `gcs_vista` (ruta → parámetros; todas las fichas comparten `/actividades/:id`) y se navega a la ruta limpia. El
+  servidor lee `Astro.locals.query` (la URL si trae parámetros; si no, la cookie): **nunca `Astro.url.searchParams`**.
+  - Un enlace sin parámetros deja la página por defecto, salvo `data-vista="keep"` (la vuelta del detalle).
+  - Cambiar un filtro de la misma página reemplaza la entrada del historial; el ancla se recuerda en sessionStorage y
+    tampoco va en la URL (los "Ir a" bajan sin escribir el `#`).
+  - Para navegar desde código (filas pulsables), `navigate()` de `scripts/view-state.ts`.
+- **404**: `pages/404.astro` y la actividad no encontrada usan `NotFound` (código en LED y enlaces a las secciones).
+- **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → forma en Rendimiento, VO2máx →
+  VO2máx estimado, minutos de intensidad → Actividades, Estado de forma → Recuperación en Salud, Volumen → Comparador,
+  Mejores marcas ↔ Competiciones y Actividades ↔ Comparador con el mismo tipo.
+- **Menú de perfil sin key**: solo se pide la key; el perfil y los umbrales de la alerta aparecen al conectar.
 - **Navegación entre páginas**:
   - Fundido con `@view-transition` (desactivado con movimiento reducido).
   - Precarga con Speculation Rules en `Base.astro`: la navegación principal al pasar el ratón y el resto
-    al empezar el clic; nunca `/api` ni `/dev`. Por eso **ninguna petición GET puede cambiar nada**
+    al empezar el clic; nunca `/api`, `/dev` ni enlaces con parámetros (navegan a la URL limpia). Por eso **ninguna petición GET puede cambiar nada**
     (guardar, borrar…): todo lo que modifica va por POST. La única excepción es el aviso de un solo uso
     (`gcs_flash`), que no se pierde porque ya lo gasta la página que se está viendo antes de precargar otra.
 - **Gráficas**: ApexCharts se importa por partes (`scripts/apex.ts`: líneas, áreas, rangeArea, barras, rangeBar,

@@ -46,11 +46,11 @@ if (client) {
 const issues = dataIssues(all);
 const KINDS = Object.keys(ISSUE_LABELS) as IssueKind[];
 const counts = new Map(KINDS.map((k) => [k, issues.filter((i) => i.kind === k).length]));
-const requested = Astro.url.searchParams.get('tipo');
+const requested = Astro.locals.query.get('tipo');
 const kind = KINDS.find((k) => k === requested);
 const shown: DataIssue[] = kind ? issues.filter((i) => i.kind === kind) : issues;
 const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
-const page = Math.min(Math.max(1, Math.floor(Number(Astro.url.searchParams.get('pagina'))) || 1), pages);
+const page = Math.min(Math.max(1, Math.floor(Number(Astro.locals.query.get('pagina'))) || 1), pages);
 const pageItems = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 const kindHref = (k?: IssueKind) => (k ? `?tipo=${k}` : '?');
 // Un tipo pedido en la URL se mantiene aunque ya no tenga avisos (con "· 0"): así se ve que está todo revisado
