@@ -7,6 +7,7 @@
  * calendario anual de actividad está en Rendimiento › Constancia.
  */
 import Base from '../layouts/Base.astro';
+import RelatedLink from '../components/RelatedLink.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
@@ -72,11 +73,11 @@ const monthYear = (date: string) =>
     .format(new Date(`${date}T12:00:00Z`))
     .replace('.', '');
 // Filtro de la tabla por distancia (?distancia=10k)
-const distParam = Astro.url.searchParams.get('distancia');
+const distParam = Astro.locals.query.get('distancia');
 const distCat = CATEGORIES.find((c) => CATEGORY_SLUG[c] === distParam);
 const shownRaces = distCat ? (races ?? []).filter((r) => raceCategory(r) === distCat) : (races ?? []);
 const distHref = (cat?: Exclude<RaceCategory, 'Otra'>) => {
-  const q = new URLSearchParams(Astro.url.search);
+  const q = new URLSearchParams(Astro.locals.query);
   if (cat) q.set('distancia', CATEGORY_SLUG[cat]);
   else q.delete('distancia');
   return `${q.size ? `?${q}` : Astro.url.pathname}#tabla`;
@@ -115,6 +116,11 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
       )}
     </h1>
     <p class="mt-1 text-sm text-muted-foreground">Actividades marcadas como competición en Garmin Connect</p>
+    {client && (
+      <RelatedLink href="/rendimiento#marcas" class="mt-1">
+        Tus mejores tramos también en entrenamiento, en Rendimiento
+      </RelatedLink>
+    )}
   </div>
 
   {!client ? (

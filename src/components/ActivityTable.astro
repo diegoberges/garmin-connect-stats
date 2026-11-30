@@ -125,6 +125,8 @@ const distanceText = (a: Activity, i: number) =>
 </section>
 
 <script>
+  import { navigate } from '../scripts/view-state';
+
   // Fila entera pulsable: un clic en la fila (fuera de un enlace o botón) abre la actividad. Con el teclado se usa el
   // enlace del nombre. Solo escucha dentro de la tabla, así que no puede tapar nada fuera de ella.
   for (const table of document.querySelectorAll<HTMLElement>('[data-activity-table]')) {
@@ -132,7 +134,7 @@ const distanceText = (a: Activity, i: number) =>
       const target = e.target as HTMLElement;
       if (target.closest('a, button') || window.getSelection()?.toString()) return;
       const row = target.closest<HTMLElement>('tr[data-href]');
-      if (row?.dataset.href) location.href = row.dataset.href;
+      if (row?.dataset.href) navigate(row.dataset.href);
     });
   }
 </script>

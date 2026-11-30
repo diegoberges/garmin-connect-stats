@@ -16,7 +16,7 @@ interface Props {
 const { page, pages, total, pageSize, param = 'pagina', anchor = '', label = 'Paginación de sesiones' } = Astro.props;
 
 const href = (n: number) => {
-  const params = new URLSearchParams(Astro.url.search);
+  const params = new URLSearchParams(Astro.locals.query);
   if (n === 1) params.delete(param);
   else params.set(param, String(n));
   const qs = params.toString();

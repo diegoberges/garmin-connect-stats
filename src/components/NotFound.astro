@@ -1,0 +1,42 @@
+---
+/**
+ * Página no encontrada (404): la de rutas que no existen y la de una actividad que no es de tu cuenta.
+ * El código va en LED, como las cifras de la web; debajo, a dónde ir.
+ */
+interface Props {
+  title?: string;
+  text?: string;
+}
+const {
+  title = 'Página no encontrada',
+  text = 'Esta dirección no existe en el panel. Puede que el enlace esté mal escrito o sea de una versión antigua.',
+} = Astro.props;
+
+const LINKS = [
+  { href: '/salud', label: 'Salud', description: '¿Cómo estás hoy?' },
+  { href: '/rendimiento', label: 'Rendimiento', description: '¿Tu entrenamiento te hace mejor?' },
+  { href: '/actividades', label: 'Actividades', description: 'Todas tus sesiones' },
+  { href: '/competiciones', label: 'Competiciones', description: 'Tus carreras y marcas' },
+];
+---
+
+<section class="mt-3 border border-border bg-card p-6 sm:p-8" aria-labelledby="no-encontrada">
+  <p class="type-kpi text-muted-foreground" aria-hidden="true">404</p>
+  <h1 id="no-encontrada" class="type-display mt-3">{title}</h1>
+  <p class="mt-2 text-sm text-muted-foreground">{text}</p>
+  <nav aria-label="A dónde ir" class="mt-6">
+    <ul class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      {LINKS.map((l) => (
+        <li>
+          <a
+            href={l.href}
+            class="block h-full border border-border p-3 hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <span class="type-card block">{l.label} →</span>
+            <span class="mt-1 block text-xs text-muted-foreground">{l.description}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </nav>
+</section>

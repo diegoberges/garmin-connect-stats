@@ -65,7 +65,8 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
     <!--
       Precarga de la siguiente página (Speculation Rules; donde no hay soporte no hace nada). Cada página
       consulta Garmin en el servidor, así que se precarga con prudencia: la navegación principal al pasar
-      el ratón (moderate) y el resto solo al empezar el clic (conservative). Nunca /api ni /dev.
+      el ratón (moderate) y el resto solo al empezar el clic (conservative). Nunca /api ni /dev, ni los enlaces
+      con parámetros: esos navegan a la URL limpia con los filtros en la cookie (scripts/view-state.ts).
     -->
     <script is:inline type="speculationrules">
       {
@@ -79,7 +80,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
               "and": [
                 { "href_matches": "/*" },
                 { "not": { "href_matches": ["/api/*", "/dev/*"] } },
-                { "not": { "selector_matches": "[download], [data-no-loading]" } }
+                { "not": { "selector_matches": "[download], [data-no-loading], a[href*='?']" } }
               ]
             },
             "eagerness": "conservative"
@@ -183,6 +184,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
     <script>
       import 'flowbite';
       import '../scripts/dropdowns';
+      import '../scripts/view-state';
     </script>
   </body>
 </html>

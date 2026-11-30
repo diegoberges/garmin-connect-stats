@@ -26,7 +26,7 @@ const minutesText = (m?: number) => (m && m > 0 ? `${Math.round(m)} min` : 'sin 
 
 // Calendario anual (?anio=): años con actividad, el actual por defecto
 const calYears = [...new Set(activities.map((a) => Number(a.date.slice(0, 4))))].sort((a, b) => b - a);
-const requestedYear = Number(Astro.url.searchParams.get('anio'));
+const requestedYear = Number(Astro.locals.query.get('anio'));
 const calYear = calYears.includes(requestedYear) ? requestedYear : (calYears[0] ?? Number(today.slice(0, 4)));
 const calendar = yearCalendar(activities, calYear, raceIds);
 // Semanas (columnas) de lunes a domingo; cada celda es un día
@@ -50,7 +50,7 @@ const activeDays = calendar.filter((d) => d.minutes > 0).length;
 const yearRaces = races.filter((r) => r.date.startsWith(`${calYear}`)).toSorted((a, b) => a.date.localeCompare(b.date));
 const MONTH_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 const yearHref = (y: number) => {
-  const q = new URLSearchParams(Astro.url.search);
+  const q = new URLSearchParams(Astro.locals.query);
   q.set('anio', String(y));
   return `?${q}#calendario`;
 };
