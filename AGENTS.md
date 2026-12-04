@@ -3,7 +3,7 @@
 Panel personal de estadísticas a partir de los datos de **Garmin Connect** (Personal API oficial).
 Responde a dos preguntas: **Salud** (¿cómo estoy hoy y llevo una vida sana?) y **Rendimiento**
 (¿mi entrenamiento me hace mejor, más eficiente y más rápido?), más el detalle de **Actividades**,
-**Competiciones** y un **Comparador** entre años.
+**Competiciones**, un **Comparador** entre años y **Calidad de datos**.
 
 Hoy es para un único usuario, pero está pensado para que cualquiera use su propia API key:
 nada depende de un usuario concreto y todo se separa por el hash de la key.
@@ -12,6 +12,12 @@ Idioma: **toda la interfaz, los textos, los comentarios y los commits van en esp
 
 Licencia: **todos los derechos reservados** (`LICENSE`). El repositorio es público solo para consultarlo;
 no cambies la licencia ni añadas una de código abierto.
+
+Documentos de referencia en el repo:
+
+- `DESIGN.md`: sistema de diseño ("cuaderno de laboratorio", tokens, tipografía por papel `.type-*`, reglas de color y estado).
+- `PRODUCT.md`: público, propósito, principios de producto y restricciones.
+- `docs/garmin-personal-api.json`: especificación OpenAPI de la API personal de Garmin (fuente de verdad de rutas y tipos).
 
 ---
 
@@ -22,14 +28,16 @@ no cambies la licencia ni añadas una de código abierto.
 | **Astro 7** (`output: 'server'`)                           | Páginas SSR: la key y el token nunca llegan al navegador       |
 | **@astrojs/vercel**                                        | Despliegue en Vercel (funciones serverless)                    |
 | **Tailwind CSS v4** (`@tailwindcss/vite`) + **Flowbite 4** | Estilos y componentes (desplegables, etc.)                     |
+| **@fontsource** (Geist, Geist Mono, Orbitron, VT323)       | Tipografías autoalojadas con reservas métricas en `global.css` |
 | **ApexCharts 8**                                           | Gráficas, siempre a través de `ChartSpec` (ver abajo)          |
 | **Leaflet** + **OpenStreetMap / OpenTopoMap**              | Mapa del recorrido                                             |
 | **openapi-fetch** + **openapi-typescript**                 | Cliente tipado generado desde la spec OpenAPI de Garmin        |
 | **@garmin/fitsdk** + **fflate**                            | Descomprimir y decodificar el archivo `.FIT` de cada actividad |
 | **@vercel/analytics**                                      | Analítica web (`<Analytics />` en el layout)                   |
-| **TypeScript 6**, **Vitest 5**                             | Tipos y tests                                                  |
+| **TypeScript 6**, **Vitest 5**, **Biome 2**                | Tipos, tests, formato y lint                                   |
 
 Sin base de datos: todo se pide en directo a la API, con cachés en memoria.
+Requisitos de entorno: **Node.js `>=22.23.4`** (CI usa Node 24) y **pnpm** fijado en `packageManager`.
 
 ## Comandos
 
@@ -114,31 +122,46 @@ Para probar sin key, usa las capturas locales en otro puerto:
 GARMIN_FIXTURES=1 pnpm astro dev --port 4322 --ignore-lock
 ```
 
+### Variables de entorno
+
+| Variable          | Uso                                                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_SECRET`      | Secreto para cifrar la cookie `gcs_settings` (obligatorio en producción; en dev se autogenera en `.data/app-secret`). Ver `.env.example`. |
+| `GARMIN_FIXTURES` | `1` activa el cliente de fixtures con `.data/raw/` (solo dev, sin llamadas a Garmin).                                                     |
+| `GARMIN_MOCK`     | `0` desactiva la caché de respuestas en disco (`.data/mock/`) en desarrollo.                                                              |
+
 ---
 
 ## Estructura
 
 ```
+public/
+  favicon.svg                 # icono principal (pulso en banda de rango, 32×32)
+  favicon.ico                 # respaldo multi-tamaño (16×16 y 32×32)
 src/
-  layouts/Base.astro          # barra superior (perfil a la izq., menú a la dcha.), indicador de carga, analítica
-  middleware.ts               # lee ajustes (cookie cifrada) y el aviso flash en locals
+  layouts/Base.astro          # barra superior (perfil a la izq., menú a la dcha.), alerta de sueño, indicador de carga, analítica
+  middleware.ts               # lee ajustes (cookie cifrada), aviso flash, query limpia (gcs_vista) y cabeceras de seguridad
   pages/
     index.ts                  # / → redirige a /salud
     salud.astro               # Hoy, Recuperación, Vida sana, Contexto
-    rendimiento.astro         # Estado de forma, carga, intensidad, carrera, marcas, eficiencia
+    rendimiento.astro         # Estado de forma, ¿Estás mejorando?, eficiencia, constancia, carga, volumen y carrera
     actividades/index.astro   # listado por tipo (desplegable en el título), paginado
     actividades/[id].astro    # detalle: mapa, resumen, series sincronizadas, parciales, zonas
     competiciones.astro       # actividades con eventType=race
     comparador.astro          # comparación entre años
     calidad.astro             # calidad de datos de todo el historial
-    api/ajustes.ts            # POST de los formularios del perfil (key, sexo)
+    404.astro                 # página de error 404 con NotFound
+    api/ajustes.ts            # POST de los formularios del perfil (key, sexo, altura y umbrales de alerta)
     dev/capture.ts            # SOLO DEV: guarda respuestas reales en .data/raw/
-  components/                 # StatCard, ChartCard, ActivityTable, Pagination, RangeSelector, YearCalendar,
-                              # ProfileMenu, RouteMap, TrophyTip, LoadingIndicator, …
+  components/                 # StatCard, ChartCard, DataTable, ActivityTable, Pagination, RangeSelector, FilterGroup,
+                              # Collapsible, PageIndex, RelatedLink, YearCalendar, ProfileMenu, RouteMap,
+                              # SleepAlertBanner, Trophy, TrophyTip, ConnectPrompt, ErrorState, NotFound, LoadingIndicator
   lib/
     garmin/                   # todo lo que habla con Garmin
+      index.ts                # clientFor(locals) y reexportaciones públicas del módulo
       auth.ts                 # API key → access token (24 h), caché por hash de key
       client.ts               # cliente openapi-fetch: auth, caché TTL, reintento 401, memo
+      disk-mock.ts            # SOLO DEV: caché diaria en .data/mock/ para no agotar la API al refrescar
       schema.d.ts             # GENERADO desde la spec, no editar a mano
       types.ts                # tipos de la API derivados de la spec + tipos de dominio
       running.ts              # actividades (lista, detalle, histórico, competiciones), zonas, VO2máx
@@ -164,11 +187,25 @@ src/
     weight.ts                 # peso con media de 7 días
     long-term.ts              # regularidad del sueño, medias semanales a 12 meses e IMC
     vo2-norms.ts              # percentiles de VO2máx (FRIEND 2015)
-    activity-kinds.ts         # familia de cada tipo (a pie, ciclismo, natación, otros)
-    stats.ts, dates.ts, format.ts, settings.ts, flash.ts, chart-spec.ts
-  scripts/charts.ts           # convierte ChartSpec en ApexCharts en el navegador
-  styles/global.css           # Tailwind, Flowbite, tokens (solo oscuro) y --viz-*
+    activity-kinds.ts         # familia de cada tipo (a pie, ciclismo, natación, otros) y color fijo por tipo
+    chart-spec.ts             # definición declarativa ChartSpec de todas las gráficas
+    chart-table.ts            # tablas accesibles "Ver datos" (specTable y bucketTable)
+    security-headers.ts       # cabeceras de seguridad HTTP aplicadas en middleware.ts
+    view-state.ts             # estado de filtros sin parámetros en la URL (cookie gcs_vista)
+    ui.ts                     # clases compartidas de interfaz (p. ej. card)
+    stats.ts, dates.ts, format.ts, settings.ts, flash.ts
+  scripts/
+    apex.ts                   # importación modular de ApexCharts (solo tipos y módulos usados)
+    chart-options.ts          # traducción de ChartSpec a opciones de ApexCharts y ES_LOCALE
+    charts.ts                 # carga diferida y pintado incremental de gráficas en el navegador
+    dropdowns.ts              # comportamiento de los menús desplegables
+    view-state.ts             # interceptación de filtros y navegación limpia (navigate())
+  styles/global.css           # Tailwind, Flowbite, tokens (solo oscuro), tipografía por papel y --viz-*
 docs/garmin-personal-api.json # spec OpenAPI (la fuente de verdad de rutas y tipos)
+DESIGN.md                     # sistema de diseño y reglas visuales
+PRODUCT.md                    # contexto y principios de producto
+biome.json                    # formato y reglas de lint (incl. .astro completo)
+.github/workflows/ci.yml      # CI obligatoria: Biome, astro check, Vitest y build
 ```
 
 ---
@@ -484,6 +521,10 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - `zoom: true` activa el zoom por selección en x (se sincroniza en el `group`); `zoomControls: false`
     oculta los botones en las demás gráficas del grupo.
   - Las barras de ritmo no tienen sentido (no empiezan en cero): para parciales, usa línea con puntos.
+  - Carga diferida y modular: ApexCharts se importa por partes (`scripts/apex.ts`: líneas, áreas, rangeArea, barras,
+    rangeBar, leyenda, zoom y anotaciones; si usas otro tipo o función, añádelo ahí) y solo se descarga cuando la
+    primera gráfica se acerca a la pantalla. `scripts/charts.ts` pinta cada una al acercarse a la pantalla y cede el
+    hilo entre una y otra (`scheduler.yield`), para no bloquear la página con una tarea larga.
 - **Tarjetas de estado**: borde izquierdo de color con estado en texto (nunca solo color) y
   variaciones con flecha + texto.
 - **Móvil** (se comprueba a 390 px; a 320 px aún se permite algún desplazamiento lateral dentro de una tabla):
@@ -523,10 +564,6 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     al empezar el clic; nunca `/api`, `/dev` ni enlaces con parámetros (navegan a la URL limpia). Por eso **ninguna petición GET puede cambiar nada**
     (guardar, borrar…): todo lo que modifica va por POST. La única excepción es el aviso de un solo uso
     (`gcs_flash`), que no se pierde porque ya lo gasta la página que se está viendo antes de precargar otra.
-- **Gráficas**: ApexCharts se importa por partes (`scripts/apex.ts`: líneas, áreas, rangeArea, barras, rangeBar,
-  leyenda, zoom y anotaciones; si usas otro tipo o función, añádelo ahí) y solo se descarga cuando la primera gráfica se
-  acerca a la pantalla. `scripts/charts.ts` pinta cada una al acercarse a la pantalla y cede el hilo entre una y
-  otra (`scheduler.yield`), para no bloquear la página con una tarea larga.
 - **Indicador de carga**: `LoadingIndicator` se muestra al navegar y al enviar formularios. El texto se
   anuncia desde una región de estado que siempre está en la página; el aviso visual va oculto al lector.
   - Para un mensaje propio, usa `data-loading="…"` en el enlace o formulario.
@@ -562,8 +599,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
    - Guarda las capturas en `.data/` y bórralas al terminar.
 
 5. **Subir y desplegar solo cuando el usuario lo pida**:
-   - commit en español con la línea `Co-Authored-By` indicada;
-   - PR con `gh`, con resumen y pruebas en español, terminado con la línea de Claude Code;
+   - commit en español describiendo el cambio;
+   - PR con `gh`, con resumen y pruebas en español;
    - espera a la CI (`gh pr checks <n>`); GitHub no deja fusionar hasta que esté en verde;
    - `gh pr merge --merge --delete-branch`;
    - Vercel despliega `main` solo: espera al estado del commit con
@@ -599,7 +636,6 @@ Consulta estas guías antes de trabajar en tareas relacionadas:
 
 - [Páginas, rutas dinámicas o middleware](https://docs.astro.build/en/guides/routing/)
 - [Componentes de Astro](https://docs.astro.build/en/basics/astro-components/)
-- [Componentes de React, Vue, Svelte u otros frameworks](https://docs.astro.build/en/guides/framework-components/)
-- [Contenido y colecciones](https://docs.astro.build/en/guides/content-collections/)
+- [Islas de servidor (`server:defer`)](https://docs.astro.build/en/guides/server-islands/)
 - [Estilos y Tailwind](https://docs.astro.build/en/guides/styling/)
-- [Internacionalización](https://docs.astro.build/en/guides/internationalization/)
+- [Despliegue en Vercel](https://docs.astro.build/en/guides/deploy/vercel/)
