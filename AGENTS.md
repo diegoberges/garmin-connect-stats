@@ -50,6 +50,7 @@ pnpm dev             # servidor de desarrollo (ver "Servidor de desarrollo")
 pnpm build           # build de producción (salida en .vercel/output)
 pnpm check           # astro check: tipos de .astro y .ts
 pnpm test            # vitest run
+pnpm test:coverage   # vitest run --coverage (genera coverage/lcov.info para SonarCloud)
 pnpm lint            # Biome lint (incluye frontmatter y plantilla de los .astro); pnpm lint:fix corrige lo automático
 pnpm fmt             # Biome format: ts/js/json/css y .astro completos; pnpm fmt:check solo comprueba
 pnpm fix             # biome check --write: formato + correcciones seguras de lint de una vez
@@ -67,8 +68,9 @@ choca con TypeScript 6 del proyecto. No lo instales como dependencia.
 **Antes de dar algo por terminado:** `pnpm verify` en verde y `pnpm build` OK.
 
 **CI** (`.github/workflows/ci.yml`): en cada PR y en cada push a `main`, GitHub Actions instala con
-`pnpm install --frozen-lockfile` y ejecuta `biome ci`, `pnpm check`, `pnpm test` y `pnpm build`. Si algo
-falla, el PR queda en rojo: no se fusiona hasta que pase.
+`pnpm install --frozen-lockfile` y ejecuta `biome ci`, `pnpm check`, `pnpm test:coverage`, `pnpm build` y
+el escaneo de SonarCloud (con `sonar.qualitygate.wait=true`). Si algo falla —incluido el Quality Gate de
+SonarCloud—, el PR queda en rojo: no se fusiona hasta que pase.
 `main` está **protegida**: no se puede fusionar ningún PR (ni hacer push directo) si la comprobación
 "Formato, lint, tipos, tests y build" no está en verde; tampoco se permiten force push ni borrar la rama,
 y la regla aplica también a los administradores.
@@ -85,9 +87,10 @@ finales y 120 columnas.
 - Para saltarse una regla, `// biome-ignore lint/<grupo>/<regla>: motivo` con el motivo explicado.
 - Excluidos: `schema.d.ts` (generado), la spec OpenAPI y el lockfile.
 
-**SonarCloud** (calidad y seguridad del código): conectado como **app de GitHub con análisis automático**;
-no hay workflow ni `sonar-project.properties` en el repo. Analiza cada push a `main` y cada PR y publica la
-comprobación "SonarCloud Code Analysis" (no es obligatoria para fusionar; la obligatoria es la CI).
+**SonarCloud** (calidad, seguridad y cobertura): se ejecuta desde la propia CI (`.github/workflows/ci.yml`
+con `SonarSource/sonarqube-scan-action` y `sonar-project.properties`), subiendo `coverage/lcov.info` de
+Vitest y esperando al Quality Gate (`sonar.qualitygate.wait=true`). Requiere el secreto `SONAR_TOKEN` en
+GitHub y tener desactivado el _Automatic Analysis_ en SonarCloud. Si el Quality Gate falla, la CI se detiene.
 
 - Panel: https://sonarcloud.io/dashboard?id=diegoberges_garmin-connect-stats (proyecto público).
 - Consulta rápida por API (pública, sin token), por ejemplo los problemas abiertos de un tipo:

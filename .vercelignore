@@ -22,5 +22,6 @@ research_notes/
 .idea/
 .astro/
 dist/
+coverage/
 .vercel/
 node_modules/
