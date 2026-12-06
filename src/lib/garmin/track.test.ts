@@ -1,10 +1,147 @@
 /**
- * Procesado del FIT con la captura real de .data/raw (se salta si no existe: los datos son personales y
- * no están en el repositorio).
+ * Procesado del FIT: tests sintéticos (corren siempre en CI) y comprobaciones con la captura real de
+ * .data/raw cuando existe en local.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { type ActivityTrack, GAP_BUCKET, parseActivityFile } from './track';
+import { Encoder, Profile } from '@garmin/fitsdk';
+import { zipSync } from 'fflate';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { GarminApiError, type GarminClient } from './client';
+import { type ActivityTrack, GAP_BUCKET, getActivityTrack, parseActivityFile } from './track';
+
+const DEG_TO_SEMI = 2 ** 31 / 180;
+
+/** Genera un archivo .FIT sintético con registros, pausas de cronómetro e intervalos RR. */
+function makeSyntheticFit(opts: {
+  points: number;
+  stepS?: number;
+  speedMs?: number;
+  withGps?: boolean;
+  withPauseAt?: number;
+  withHrv?: boolean;
+}): Uint8Array {
+  const { points, stepS = 10, speedMs = 3.5, withGps = true, withPauseAt, withHrv = true } = opts;
+  const encoder = new Encoder();
+  const write = (mesg: Record<string, unknown>) => encoder.writeMesg(mesg as never);
+  const baseMs = Date.UTC(2026, 10, 1, 8, 0, 0);
+  write({
+    mesgNum: Profile.MesgNum.FILE_ID,
+    type: 'activity',
+    manufacturer: 'garmin',
+    timeCreated: new Date(baseMs),
+  });
+
+  let pauseOffsetS = 0;
+  for (let i = 0; i < points; i++) {
+    if (withPauseAt !== undefined && i === withPauseAt) {
+      const stopDate = new Date(baseMs + i * stepS * 1000);
+      pauseOffsetS = 60;
+      const startDate = new Date(baseMs + (i * stepS + pauseOffsetS) * 1000);
+      write({ mesgNum: Profile.MesgNum.EVENT, timestamp: stopDate, event: 'timer', eventType: 'stop' });
+      write({ mesgNum: Profile.MesgNum.EVENT, timestamp: startDate, event: 'timer', eventType: 'start' });
+    }
+    const ts = new Date(baseMs + (i * stepS + pauseOffsetS) * 1000);
+    const dist = speedMs > 0 ? i * stepS * speedMs : undefined;
+    // Altitud con ligera subida en la primera mitad y bajada en la segunda
+    const alt = 100 + Math.sin((i / Math.max(1, points)) * Math.PI) * 30;
+    const hr = 140 + Math.floor((i / Math.max(1, points)) * 20);
+    write({
+      mesgNum: Profile.MesgNum.RECORD,
+      timestamp: ts,
+      distance: dist,
+      heartRate: hr,
+      enhancedAltitude: alt,
+      cadence: 86,
+      fractionalCadence: 0.5,
+      ...(withGps
+        ? {
+            positionLat: Math.round((40.4 + i * 0.0001) * DEG_TO_SEMI),
+            positionLong: Math.round((-3.7 + i * 0.0001) * DEG_TO_SEMI),
+          }
+        : {}),
+    });
+  }
+
+  if (withHrv) {
+    // 30 mensajes × 5 intervalos = 150 intervalos RR (mínimo 120 en rrStats)
+    for (let i = 0; i < 30; i++) {
+      write({
+        mesgNum: Profile.MesgNum.HRV,
+        time: [0.8, 0.82, 0.79, 0.81, 0.8],
+      });
+    }
+  }
+
+  return encoder.close();
+}
+
+describe('parseActivityFile (sintético)', () => {
+  it('decodifica un ZIP con FIT completo: ruta, series, parciales, pausa, GAP, desacoplamiento y RR', () => {
+    // 260 puntos × 10 s = 2600 s (~43 min, > 40 min para aplicar calentamiento en desacoplamiento) y ~9,1 km
+    const fit = makeSyntheticFit({ points: 260, stepS: 10, speedMs: 3.5, withGps: true, withPauseAt: 50 });
+    const zip = zipSync({ 'activity.fit': fit });
+    const track = parseActivityFile(zip)!;
+
+    expect(track).toBeDefined();
+    expect(track.xUnit).toBe('km');
+    expect(track.route.length).toBeGreaterThan(2);
+    expect(track.series.length).toBeGreaterThan(10);
+    // 259 × 10 s de tiempo activo (los 60 s de pausa quedan descontados)
+    expect(track.activeS).toBeCloseTo(2590, 0);
+    // 9 km completos + resto > 50 m
+    expect(track.splits.length).toBe(10);
+    expect(track.fastestSplitS).toBeDefined();
+    expect(track.gapDistanceM).toBeGreaterThan(8000);
+    expect(track.decoupling).toBeDefined();
+    expect(track.decoupling!.durationS).toBeGreaterThan(20 * 60);
+    expect(track.gapTimeBySpeed).toBeDefined();
+    expect(track.rr?.count).toBe(150);
+    expect(GAP_BUCKET).toBe(0.05);
+  });
+
+  it('funciona con FIT suelto sin GPS ni distancia (eje en minutos y sin parciales)', () => {
+    const fit = makeSyntheticFit({ points: 10, stepS: 10, speedMs: 0, withGps: false, withHrv: false });
+    const track = parseActivityFile(fit)!;
+
+    expect(track).toBeDefined();
+    expect(track.xUnit).toBe('min');
+    expect(track.route).toEqual([]);
+    expect(track.splits).toEqual([]);
+    expect(track.decoupling).toBeUndefined();
+    expect(track.gapTimeBySpeed).toBeUndefined();
+    expect(track.rr).toBeUndefined();
+  });
+
+  it('devuelve undefined si el ZIP no contiene ningún .fit o hay menos de 2 registros', () => {
+    const emptyZip = zipSync({ 'readme.txt': new Uint8Array([65, 66]) });
+    expect(parseActivityFile(emptyZip)).toBeUndefined();
+
+    const tinyFit = makeSyntheticFit({ points: 1 });
+    expect(parseActivityFile(tinyFit)).toBeUndefined();
+  });
+});
+
+describe('getActivityTrack', () => {
+  it('descarga y cachea el recorrido con memo, y lanza GarminApiError si falla', async () => {
+    const fit = makeSyntheticFit({ points: 10, stepS: 10, speedMs: 3 });
+    const zip = zipSync({ '123.fit': fit });
+    const memo = vi.fn((_k: string, _ttl: number, fn: () => Promise<unknown>) => fn());
+    const okClient = {
+      memo,
+      GET: vi.fn().mockResolvedValue({ data: zip.buffer, response: new Response(null, { status: 200 }) }),
+    } as unknown as GarminClient;
+
+    const track = await getActivityTrack(okClient, 123);
+    expect(track?.route.length).toBe(10);
+    expect(memo).toHaveBeenCalledWith('track:123', 60 * 60 * 1000, expect.any(Function));
+
+    const errClient = {
+      memo,
+      GET: vi.fn().mockResolvedValue({ data: undefined, response: new Response(null, { status: 404 }) }),
+    } as unknown as GarminClient;
+    await expect(getActivityTrack(errClient, 404)).rejects.toThrow(GarminApiError);
+  });
+});
 
 const FIT = '.data/raw/activity-fit.zip';
 
