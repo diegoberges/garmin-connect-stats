@@ -40,7 +40,8 @@
 }
 
 :root {
-  --radius: 0.625rem;
+  /* Radio a 0 para el toque ochentero (ver DESIGN.md) */
+  --radius: 0px;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -59,6 +60,41 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+
+  /* Solo modo oscuro: controles nativos y barras de desplazamiento en oscuro */
+  color-scheme: dark;
+
+  /* Barras de desplazamiento y controles nativos con la paleta de la app (el pulgar con contraste ≥ 3:1
+     frente a la pista). No se anima: en WebKit parpadea. */
+  --scrollbar-thumb: var(--color-neutral-500);
+  --scrollbar-track: var(--color-neutral-900);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--primary);
+
+  /* Tokens de gráficas (paleta validada para fondo oscuro: ver skill dataviz). */
+  --viz-surface: oklch(0.205 0 0);
+  --viz-text: oklch(0.708 0 0); /* --muted-foreground */
+  --viz-muted: #898781;
+  --viz-grid: oklch(1 0 0 / 10%); /* --border */
+  --viz-axis: oklch(1 0 0 / 18%);
+  --viz-1: #3987e5; /* azul */
+  --viz-2: #d95926; /* naranja */
+  --viz-3: #199e70; /* aqua */
+  --viz-4: #c98500; /* amarillo */
+  --viz-seq-light: #1c5cab; /* azul de banda (rango normal) */
+
+  /* Restos de clases gray-* (y las de Flowbite) en la escala neutra de shadcn */
+  --color-gray-50: var(--color-neutral-50);
+  --color-gray-100: var(--color-neutral-100);
+  --color-gray-200: var(--color-neutral-200);
+  --color-gray-300: var(--color-neutral-300);
+  --color-gray-400: var(--color-neutral-400);
+  --color-gray-500: var(--color-neutral-500);
+  --color-gray-600: var(--color-neutral-600);
+  --color-gray-700: var(--color-neutral-700);
+  --color-gray-800: var(--color-neutral-800);
+  --color-gray-900: var(--color-neutral-900);
+  --color-gray-950: var(--color-neutral-950);
 }
 
 @layer base {
@@ -94,45 +130,6 @@ html {
   @view-transition {
     navigation: none;
   }
-}
-
-:root {
-  /* Solo modo oscuro: controles nativos y barras de desplazamiento en oscuro */
-  color-scheme: dark;
-
-  /* Barras de desplazamiento y controles nativos con la paleta de la app (el pulgar con contraste ≥ 3:1
-     frente a la pista). No se anima: en WebKit parpadea. */
-  --scrollbar-thumb: var(--color-neutral-500);
-  --scrollbar-track: var(--color-neutral-900);
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  accent-color: var(--primary);
-
-  /* Tokens de gráficas (paleta validada para fondo oscuro: ver skill dataviz). */
-  --viz-surface: oklch(0.205 0 0);
-  --viz-text: oklch(0.708 0 0); /* --muted-foreground */
-  --viz-muted: #898781;
-  --viz-grid: oklch(1 0 0 / 10%); /* --border */
-  --viz-axis: oklch(1 0 0 / 18%);
-  --viz-1: #3987e5; /* azul */
-  --viz-2: #d95926; /* naranja */
-  --viz-3: #199e70; /* aqua */
-  --viz-4: #c98500; /* amarillo */
-  --viz-seq-light: #1c5cab; /* azul de banda (rango normal) */
-}
-
-/* Restos de clases gray-* (y las de Flowbite) en la escala neutra de shadcn */
-:root {
-  --color-gray-50: var(--color-neutral-50);
-  --color-gray-100: var(--color-neutral-100);
-  --color-gray-200: var(--color-neutral-200);
-  --color-gray-300: var(--color-neutral-300);
-  --color-gray-400: var(--color-neutral-400);
-  --color-gray-500: var(--color-neutral-500);
-  --color-gray-600: var(--color-neutral-600);
-  --color-gray-700: var(--color-neutral-700);
-  --color-gray-800: var(--color-neutral-800);
-  --color-gray-900: var(--color-neutral-900);
-  --color-gray-950: var(--color-neutral-950);
 }
 
 /* Botones de zoom de ApexCharts (por defecto vienen pensados para fondo claro) */
@@ -190,10 +187,6 @@ html {
   descent-override: 30.1%;
   line-gap-override: 0%;
 }
-:root {
-  --radius: 0px;
-}
-
 /* Rejilla en perspectiva al fondo, en el gris del borde */
 body::before {
   content: "";

@@ -7,6 +7,8 @@ describe('viewKey', () => {
   it('agrupa todas las fichas de actividad y quita la barra final', () => {
     expect(viewKey('/actividades/123')).toBe('/actividades/:id');
     expect(viewKey('/actividades/')).toBe('/actividades');
+    expect(viewKey('/actividades///')).toBe('/actividades');
+    expect(viewKey('/')).toBe('/');
     expect(viewKey('/rendimiento')).toBe('/rendimiento');
   });
 });
