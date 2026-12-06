@@ -11,6 +11,7 @@
     "mock:reset": "rm -rf .data/mock",
     "gen:api": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript docs/garmin-personal-api.json -o src/lib/garmin/schema.d.ts",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "lint": "biome lint",
     "lint:fix": "biome lint --write",
     "fmt": "biome format --write",
@@ -40,6 +41,7 @@
     "@biomejs/biome": "2.6.8",
     "@types/leaflet": "1.9.22",
     "@types/node": "26.6.6",
+    "@vitest/coverage-v8": "5.1.1",
     "typescript": "6.0.3",
     "vitest": "5.1.1"
   },
