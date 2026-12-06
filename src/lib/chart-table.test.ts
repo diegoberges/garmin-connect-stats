@@ -61,4 +61,22 @@ describe('bucketTable', () => {
     expect(t.rows[1][1]).toContain('160');
     expect(t.rows[1][3]).toBe('—');
   });
+
+  it('mantiene el título completo si no termina en paréntesis', () => {
+    const t = bucketTable([0.5], 1, (s) => `${s}`, 'Km', [
+      {
+        title: 'Potencia',
+        spec: {
+          type: 'line',
+          categories: [],
+          format: 'int',
+          series: [
+            { name: 'A', data: [200] },
+            { name: 'B', data: [210] },
+          ],
+        },
+      },
+    ]);
+    expect(t.headers).toEqual(['Km', 'Potencia · A', 'Potencia · B']);
+  });
 });

@@ -11,9 +11,16 @@ export const VIEW_COOKIE = 'gcs_vista';
 const MAX_COOKIE = 2000;
 const MAX_VALUE = 300;
 
+/** Quita las barras finales de una ruta sin usar regex con backtracking. */
+function trimTrailingSlashes(pathname: string): string {
+  let end = pathname.length;
+  while (end > 0 && pathname[end - 1] === '/') end--;
+  return pathname.slice(0, end);
+}
+
 /** Clave de una ruta: todas las fichas de actividad comparten la suya (el contexto de la lista de la que vienes). */
 export function viewKey(pathname: string): string {
-  const path = pathname.replace(/\/+$/, '') || '/';
+  const path = trimTrailingSlashes(pathname) || '/';
   return /^\/actividades\/\d+$/.test(path) ? '/actividades/:id' : path;
 }
 

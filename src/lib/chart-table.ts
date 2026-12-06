@@ -20,6 +20,13 @@ export function specTable(spec: ChartSpec, categoryLabel = 'Fecha'): { headers: 
   return { headers, rows };
 }
 
+/** Quita el sufijo entre paréntesis del título (p. ej. "Ritmo (min/km)" → "Ritmo") sin regex con backtracking. */
+function stripTitleUnits(title: string): string {
+  if (!title.endsWith(')')) return title;
+  const open = title.indexOf('(');
+  return open === -1 ? title : title.slice(0, open).trimEnd();
+}
+
 /**
  * Tabla de varias gráficas que comparten el eje x (las series sincronizadas del detalle de una actividad), agrupada en
  * tramos: una fila por tramo (cada `step` unidades de x) con la media de cada serie. Así la tabla es legible (un FIT
@@ -34,7 +41,7 @@ export function bucketTable(
 ): { headers: string[]; rows: string[][] } {
   const columns = specs.flatMap(({ title, spec }) =>
     spec.series.map((s) => ({
-      header: spec.series.length > 1 ? `${title.replace(/\s*\(.*\)$/, '')} · ${s.name}` : title,
+      header: spec.series.length > 1 ? `${stripTitleUnits(title)} · ${s.name}` : title,
       data: s.data,
       format: spec.format,
     })),
