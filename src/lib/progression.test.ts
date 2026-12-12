@@ -10,6 +10,7 @@ import {
   vo2AtSpeed,
   vo2FromRun,
   vo2Trend,
+  vo2AxisRange,
 } from './progression';
 import { raceTime } from './races';
 
@@ -110,5 +111,19 @@ describe('carrera frente a la forma, en palabras', () => {
     expect(formVerdict(0.6).dir).toBe('inline');
     expect(formVerdict(-0.9).dir).toBe('inline');
     expect(formVerdict(-3.2)).toEqual({ dir: 'below', arrow: '↓', text: 'por debajo de tu forma' });
+  });
+});
+
+describe('vo2AxisRange', () => {
+  it('se centra en Garmin, su margen y la media, sin que una carrera suelta abra el eje', () => {
+    // Garmin 52,5 con margen 49,9–55,1; media 47–50; carreras de 39,5 (suelta) a 53
+    const runs = [39.5, 45.5, 46, 47, 48, 48.7, 49, 50, 51, 51.9, 53];
+    const r = vo2AxisRange([49.9, 55.1, 52.5, 47, 50], runs)!;
+    expect(r).toEqual({ min: 44, max: 56, ticks: 6 });
+  });
+
+  it('con datos casi planos abre al menos 3 intervalos; sin datos, nada', () => {
+    expect(vo2AxisRange([52.4, 52.5], [])).toEqual({ min: 48, max: 56, ticks: 4 });
+    expect(vo2AxisRange([], [])).toBeUndefined();
   });
 });

@@ -163,3 +163,21 @@ describe('cursor del grupo', () => {
     ]);
   });
 });
+
+describe('series solo de puntos', () => {
+  it('line: false quita el trazo, deja los puntos aunque haya muchas categorías y usa un círculo en la leyenda', () => {
+    const spec: ChartSpec = {
+      type: 'line',
+      categories: cats(60),
+      series: [
+        { name: 'Media', data: cats(60).map(() => 1) },
+        { name: 'Cada carrera', data: cats(60).map(() => 2), faint: true, line: false },
+      ],
+      format: 'int',
+    };
+    const o = buildOptions(spec, env);
+    expect((o.stroke as { width: number[] }).width).toEqual([2, 0]);
+    expect(o.markers?.size).toEqual([0, 4]);
+    expect(o.legend?.markers?.shape).toEqual(['circle', 'circle']);
+  });
+});

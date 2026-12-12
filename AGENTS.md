@@ -411,6 +411,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     el de Garmin con su margen de ±5 % y el estimado por carrera (coste de Daniels del ritmo / %VO2máx de la FC según
     Swain), solo asfalto o cinta, 20–150 min, ≤ 15 m/km y FC entre el 65 y el 95 % de la máxima, con su media de 28
     días. El estimado es el que usan "¿Estás mejorando?", el pronóstico y la forma de Competiciones.
+    Cada carrera va como punto suelto (`line: false`) y el eje se centra en Garmin, su margen, la media y el 80 % central
+    de las carreras (`vo2AxisRange`): las muy alejadas quedan fuera de la escala, pero están en "Ver datos".
   - Pronóstico de 10K y media semana a semana: el VO2máx estimado de cada semana (media de 28 días) tomado como
     VDOT; sin estimación en los 28 días previos, sin pronóstico. (Con la mejor marca de 90 días salía plano.)
 - **Constancia**: número de Eddington de carrera, racha de días con actividad y de semanas corriendo, y el
@@ -525,6 +527,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - `xMarker`: línea vertical en una categoría del eje x (p. ej. "hoy").
   - `timeAxis`: eje x de fechas reales (categorías ISO), para que la distancia entre puntos respete el tiempo.
   - `points` en una serie: puntos donde está el dato medido (cada rodaje o carrera) y no en la media que lo suaviza.
+  - `line: false` en una serie: solo puntos, sin unirlos (medidas sueltas y ruidosas); se ven aunque el eje tenga más
+    de 31 categorías (con más, las demás series no llevan puntos).
   - Con dedo, la leyenda no alterna series y `charts.ts` le quita el papel de botón (role, tabindex y etiqueta); con
     ratón, sí alterna. Los textos de ApexCharts (leyenda, zoom) van en español con `ES_LOCALE` en `chart-options.ts`.
   - Las bandas van con opacidad 0,32 para leerse sobre la tarjeta oscura.

@@ -29,7 +29,7 @@ import {
   type ActivityTrack,
   type Vo2Point,
 } from '../lib/garmin';
-import { predictionTrend, vo2At, vo2Trend } from '../lib/progression';
+import { predictionTrend, vo2At, vo2AxisRange, vo2Trend } from '../lib/progression';
 import { eddington, streaks } from '../lib/consistency';
 import { criticalSpeed, efTrend, paceAtHr, predictTime, vdot } from '../lib/efficiency';
 import { addDays, isoDate, weekStart } from '../lib/dates';
@@ -429,6 +429,11 @@ const garminAt = (d: string) => garminByDate.findLast((g) => g.date <= d)?.value
 /** Días con dato de Garmin o con una carrera estimada, en orden */
 const vo2Dates = [...new Set([...garminByDate.map((g) => g.date), ...vo2Est.map((p) => p.date)])].sort();
 const round1 = (v: number | undefined) => (v === undefined ? null : Math.round(v * 10) / 10);
+const vo2Mean = vo2Dates.map((d) => round1(vo2At(vo2Est, d)));
+const vo2Axis = vo2AxisRange(
+  [...garminByDate.flatMap((g) => [g.value * 0.95, g.value * 1.05]), ...vo2Mean.filter((v): v is number => v !== null)],
+  vo2Est.map((p) => p.value),
+);
 const vo2Spec: ChartSpec = {
   type: 'line',
   categories: vo2Dates.map(shortDate),
@@ -445,11 +450,11 @@ const vo2Spec: ChartSpec = {
     : {}),
   series: [
     ...(garminByDate.length
-      ? [{ name: 'Garmin', data: vo2Dates.map((d) => round1(garminAt(d))), color: 3 as ColorSlot }]
+      ? [{ name: 'Garmin', data: vo2Dates.map((d) => round1(garminAt(d))), color: 3 as ColorSlot, points: false }]
       : []),
     {
       name: 'Estimado (media 28 días)',
-      data: vo2Dates.map((d) => round1(vo2At(vo2Est, d))),
+      data: vo2Mean,
       color: 1,
       points: false,
     },
@@ -458,11 +463,13 @@ const vo2Spec: ChartSpec = {
       data: vo2Dates.map((d) => round1(vo2Est.findLast((p) => p.date === d)?.value)),
       color: 1,
       faint: true,
-      points: true,
+      line: false,
     },
   ],
   format: 'dec1',
-  height: 240,
+  height: 280,
+  // Eje centrado en lo que se lee (vo2AxisRange): las carreras muy alejadas quedan fuera, en "Ver datos"
+  ...(vo2Axis ? { yMin: vo2Axis.min, yMax: vo2Axis.max, yTicks: vo2Axis.ticks } : {}),
 };
 const showVo2 = garminByDate.length > 0 || vo2Est.length >= 2;
 
@@ -1046,7 +1053,7 @@ const ZONE_TONE: Record<FormZone, string> = {
           <ChartCard
             id="vo2"
             title="VO2máx"
-            subtitle="El de Garmin con su margen, y el estimado en cada carrera con el ritmo y la FC: fíjate en la media."
+            subtitle="El de Garmin con su margen, y el estimado en cada carrera con el ritmo y la FC: fíjate en la media. Las carreras muy alejadas quedan fuera de la escala (están en «Ver datos»)."
             how="Garmin: el valor del reloj, con un margen de ±5 %. Estimado: coste de oxígeno del ritmo (Daniels) dividido por la fracción de VO2máx que corresponde a la FC (Swain), solo en carreras de asfalto o cinta de 20 a 150 min, con poco desnivel y FC entre el 65 y el 95 % de la máxima; es ruidoso, por eso se mira su media de 28 días. Es el marcador de salud con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad."
             spec={vo2Spec}
             table={{

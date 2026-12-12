@@ -156,7 +156,10 @@ function strokeOf(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Optio
   if (isBarSpec(spec)) {
     return { show: true, width: spec.stacked && !isDense(spec) ? 2 : 0, colors: [env.css('--viz-surface')] };
   }
-  const widths = spec.series.map((s) => (s.faint ? 1.5 : 2));
+  const widths = spec.series.map((s) => {
+    if (s.line === false) return 0;
+    return s.faint ? 1.5 : 2;
+  });
   // Las tenues, discontinuas: así no dependen solo de un tono más claro del mismo color
   const dashes = spec.series.map((s) => (s.faint ? 4 : 0));
   return {
@@ -170,7 +173,10 @@ function markersOf(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Opti
   if (isBarSpec(spec)) return undefined;
   // Sin puntos en la banda ni en las series tenues
   const base = spec.categories.length <= 31 ? 3 : 0;
-  const perSeries = spec.series.map((s) => ((s.points ?? !s.faint) ? base : 0));
+  const perSeries = spec.series.map((s) => {
+    if (s.line === false) return 4; // sin línea, los puntos son la serie
+    return (s.points ?? !s.faint) ? base : 0;
+  });
   return {
     size: band ? [0, ...perSeries] : perSeries,
     strokeWidth: 2,
@@ -428,7 +434,7 @@ export function buildOptions(spec: ChartSpec, env: ChartEnv): Options {
         size: 6,
         shape: [
           ...(band ? ['square' as const] : []),
-          ...spec.series.map((s) => (s.faint ? ('line' as const) : ('circle' as const))),
+          ...spec.series.map((s) => (s.faint && s.line !== false ? ('line' as const) : ('circle' as const))),
         ],
       },
       onItemClick: { toggleDataSeries: !env.coarse },
