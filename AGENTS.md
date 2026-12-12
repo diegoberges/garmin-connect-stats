@@ -348,8 +348,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     30–60 algo irregular, > 60 irregular) y jet lag social (punto medio del sueño de las noches que acaban en
     sábado o domingo frente a las laborables; > 1 h, a vigilar). Gráfica `rangeBar` con formato `clock`.
 - **Vida sana**:
-  - Edad física con sus palancas.
-  - VO2máx con margen ±5 % y percentil por sexo y edad (FRIEND 2015; el sexo se guarda en el perfil).
+  - Edad física con sus palancas (la cifra a la izquierda y las palancas a la derecha) y enlace al VO2máx, que está en
+    Rendimiento.
   - Minutos de intensidad semanales (moderados + vigorosos ×2) frente a los 150 de la OMS. La API suele dar 0 en
     el resumen diario: cada día se toma lo mayor entre Garmin y las zonas de FC de las actividades (Z2–Z3
     moderados, Z4–Z5 vigorosos; `INTENSITY_ZONES` en `baseline.ts`).
@@ -406,9 +406,11 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Desacoplamiento de las últimas 8 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti).
   - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas.
 - **Progresión**:
-  - VO2máx estimado por carrera (coste de Daniels del ritmo / %VO2máx de la FC según Swain), solo asfalto o
-    cinta, 20–150 min, ≤ 15 m/km y FC entre el 65 y el 95 % de la máxima; media de 28 días, con el de
-    Garmin como referencia.
+  - Una sola tarjeta de VO2máx (`#vo2`): arriba el de Garmin con su cambio en el periodo y el percentil por sexo y
+    edad (`Vo2Summary`, FRIEND 2015; el sexo se guarda en el perfil y la edad sale de la Edad física), y en la gráfica
+    el de Garmin con su margen de ±5 % y el estimado por carrera (coste de Daniels del ritmo / %VO2máx de la FC según
+    Swain), solo asfalto o cinta, 20–150 min, ≤ 15 m/km y FC entre el 65 y el 95 % de la máxima, con su media de 28
+    días. El estimado es el que usan "¿Estás mejorando?", el pronóstico y la forma de Competiciones.
   - Pronóstico de 10K y media semana a semana: el VO2máx estimado de cada semana (media de 28 días) tomado como
     VDOT; sin estimación en los 28 días previos, sin pronóstico. (Con la mejor marca de 90 días salía plano.)
 - **Constancia**: número de Eddington de carrera, racha de días con actividad y de semanas corriendo, y el
@@ -548,7 +550,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Páginas largas (Salud, Rendimiento): índice "Ir a" bajo el título (`PageIndex`), en móvil en una sola línea que se
     desplaza de lado.
   - `StatCard` pinta pequeñas las unidades que van dentro del valor ("68 h 45 min").
-  - Calendario anual: si no cabe en una fila, se parte en dos medias filas con celdas fluidas (container query).
+  - Calendario anual: ocupa todo el ancho de la tarjeta (una columna fluida por semana, celdas cuadradas); si no cabe
+    en una fila, se parte en dos medias filas (container query).
   - Textos que dependen del cursor tienen variante táctil (`pointer-coarse:`).
   - Con dedo (`pointer-coarse:`), los plegables ("Ver datos", "Cómo se calcula") y los selectores `FilterGroup` miden
     unos 40 px de alto.
@@ -567,8 +570,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   `ascent/descent-override` medidos en los woff2), para que el texto no salte al llegar la definitiva. Si cambias
   una fuente, vuelve a medirlas.
 - **404**: `pages/404.astro` y la actividad no encontrada usan `NotFound` (código en LED y enlaces a las secciones).
-- **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → forma en Rendimiento, VO2máx →
-  VO2máx estimado, minutos de intensidad → Actividades, Estado de forma → Recuperación en Salud, Volumen → Comparador,
+- **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → forma en Rendimiento, Edad física →
+  VO2máx en Rendimiento, minutos de intensidad → Actividades, Estado de forma → Recuperación en Salud, Volumen → Comparador,
   Mejores marcas ↔ Competiciones y Actividades ↔ Comparador con el mismo tipo.
 - **Menú de perfil sin key**: solo se pide la key; el perfil y los umbrales de la alerta aparecen al conectar.
 - **Navegación entre páginas**:

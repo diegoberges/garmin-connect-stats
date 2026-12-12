@@ -15,12 +15,14 @@ import RelatedLink from '../components/RelatedLink.astro';
 import DataTable from '../components/DataTable.astro';
 import RangeSelector from '../components/RangeSelector.astro';
 import YearCalendar from '../components/YearCalendar.astro';
+import Vo2Summary from '../components/Vo2Summary.astro';
 import {
   clientFor,
   getActivities,
   getActivityTrack,
   getAllActivities,
   getHrReference,
+  getFitnessAge,
   getVo2Max,
   isRace,
   type Activity,
@@ -94,12 +96,15 @@ let history: Activity[] | undefined;
 /** Historial completo de todas las actividades (para rachas); `history` son solo las carreras. */
 let everything: Activity[] | undefined;
 let garminVo2: Vo2Point[] = [];
+/** Edad (de la Edad física de Garmin), para el percentil del VO2máx */
+let age: number | undefined;
 let hrRef: { restingHr: number; maxHr: number } | undefined;
 let longTracks: { run: Activity; track?: ActivityTrack }[] = [];
 let error: unknown;
 if (client) {
   try {
-    [all, everything, hrRef, garminVo2] = await Promise.all([
+    let fitness: Awaited<ReturnType<typeof getFitnessAge>>;
+    [all, everything, hrRef, garminVo2, fitness] = await Promise.all([
       getActivities(client, loadFrom, today),
       // Si el histórico falla, la tabla se muestra solo con el periodo
       getAllActivities(client, today).catch((err) => {
@@ -108,7 +113,9 @@ if (client) {
       }),
       getHrReference(client).catch(() => undefined),
       getVo2Max(client, from, today).catch(() => []),
+      getFitnessAge(client).catch(() => undefined),
     ]);
+    age = fitness?.age;
     history = everything?.filter((a) => /run/.test(a.typeKey));
   } catch (err) {
     error = err;
@@ -413,43 +420,51 @@ const decouplings = longTracks
   .map(({ run, track }) => ({ run, d: track?.decoupling }))
   .filter((x): x is { run: Activity; d: NonNullable<ActivityTrack['decoupling']> } => Boolean(x.d));
 
-// VO2máx estimado por sesión (ritmo y FC) frente al de Garmin, en el periodo
+// VO2máx: el de Garmin (con su margen de ±5 %) y el estimado por sesión con el ritmo y la FC, en el periodo
 const runsById = new Map([...(history ?? []), ...runs].map((r) => [r.id, r]));
 const vo2TrendAll = vo2Trend([...runsById.values()], hr.maxHr);
 const vo2Est = vo2TrendAll.filter((p) => p.date >= from);
-const vo2Dates = [...new Set(vo2Est.map((p) => p.date))];
 const garminByDate = garminVo2.toSorted((a, b) => a.date.localeCompare(b.date));
 const garminAt = (d: string) => garminByDate.findLast((g) => g.date <= d)?.value;
+/** Días con dato de Garmin o con una carrera estimada, en orden */
+const vo2Dates = [...new Set([...garminByDate.map((g) => g.date), ...vo2Est.map((p) => p.date)])].sort();
+const round1 = (v: number | undefined) => (v === undefined ? null : Math.round(v * 10) / 10);
 const vo2Spec: ChartSpec = {
   type: 'line',
   categories: vo2Dates.map(shortDate),
+  ...(garminByDate.length
+    ? {
+        band: {
+          name: 'Margen del reloj (±5 %)',
+          data: vo2Dates.map((d) => {
+            const g = garminAt(d);
+            return g === undefined ? null : [round1(g * 0.95)!, round1(g * 1.05)!];
+          }),
+        },
+      }
+    : {}),
   series: [
+    ...(garminByDate.length
+      ? [{ name: 'Garmin', data: vo2Dates.map((d) => round1(garminAt(d))), color: 3 as ColorSlot }]
+      : []),
     {
       name: 'Estimado (media 28 días)',
-      data: vo2Dates.map((d) => {
-        const v = vo2At(vo2Est, d);
-        return v === undefined ? null : Math.round(v * 10) / 10;
-      }),
+      data: vo2Dates.map((d) => round1(vo2At(vo2Est, d))),
       color: 1,
       points: false,
     },
     {
       name: 'Cada carrera',
-      data: vo2Dates.map((d) => {
-        const v = vo2Est.findLast((p) => p.date === d)?.value;
-        return v === undefined ? null : Math.round(v * 10) / 10;
-      }),
+      data: vo2Dates.map((d) => round1(vo2Est.findLast((p) => p.date === d)?.value)),
       color: 1,
       faint: true,
       points: true,
     },
-    ...(garminByDate.length
-      ? [{ name: 'Garmin', data: vo2Dates.map((d) => garminAt(d) ?? null), color: 3 as ColorSlot }]
-      : []),
   ],
   format: 'dec1',
   height: 240,
 };
+const showVo2 = garminByDate.length > 0 || vo2Est.length >= 2;
 
 // Pronóstico de 10K y media semana a semana a partir del VO2máx estimado (media de 28 días)
 const predTrend = predictionTrend(vo2TrendAll, weeks, today);
@@ -1027,23 +1042,24 @@ const ZONE_TONE: Record<FormZone, string> = {
           </section>
         </div>
 
-        {vo2Dates.length >= 2 && (
+        {showVo2 && (
           <ChartCard
             id="vo2"
-            title="VO2máx estimado"
-            subtitle="Por carrera, con el ritmo y la FC. Ruidoso: fíjate en la media; el de Garmin, como referencia."
-            how="Coste de oxígeno del ritmo (Daniels) dividido por la fracción de VO2máx que corresponde a la FC (Swain). Solo carreras de asfalto o cinta de 20 a 150 min, con poco desnivel y FC entre el 65 y el 95 % de la máxima."
+            title="VO2máx"
+            subtitle="El de Garmin con su margen, y el estimado en cada carrera con el ritmo y la FC: fíjate en la media."
+            how="Garmin: el valor del reloj, con un margen de ±5 %. Estimado: coste de oxígeno del ritmo (Daniels) dividido por la fracción de VO2máx que corresponde a la FC (Swain), solo en carreras de asfalto o cinta de 20 a 150 min, con poco desnivel y FC entre el 65 y el 95 % de la máxima; es ruidoso, por eso se mira su media de 28 días. Es el marcador de salud con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad."
             spec={vo2Spec}
             table={{
-              headers: ['Día', 'Carrera', 'Media 28 d', 'Garmin'],
+              headers: ['Día', 'Garmin', 'Carrera', 'Media 28 d'],
               rows: vo2Dates.map((d) => [
                 shortDate(d),
+                km(garminAt(d)),
                 km(vo2Est.findLast((p) => p.date === d)?.value),
                 km(vo2At(vo2Est, d)),
-                km(garminAt(d)),
               ]),
             }}
           >
+            <Vo2Summary slot="lead" points={garminByDate} sex={Astro.locals.settings.sex} age={age} />
             {hasPredTrend && (
               <Collapsible summary="Pronóstico semana a semana con esta estimación" class="mt-1">
                 <p class="text-xs text-muted-foreground">
@@ -1400,7 +1416,7 @@ const ZONE_TONE: Record<FormZone, string> = {
             Tus competiciones y su tiempo oficial, en Competiciones
           </RelatedLink>
           {recordRows.length ? (
-            <section class="mt-3 max-w-3xl overflow-x-auto" tabindex="0" aria-labelledby="tabla-marcas">
+            <section class="mt-3 overflow-x-auto" tabindex="0" aria-labelledby="tabla-marcas">
               <table class="w-full text-sm">
                 <caption id="tabla-marcas" class="sr-only">
                   Mejores marcas: últimos 12 meses frente a la histórica
