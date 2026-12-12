@@ -135,3 +135,27 @@ export function formVerdict(diff: number): FormVerdict {
   if (diff <= -FORM_MARGIN) return { dir: 'below', arrow: '↓', text: 'por debajo de tu forma' };
   return { dir: 'inline', arrow: '≈', text: 'en línea con tu forma' };
 }
+
+/**
+ * Eje Y de la gráfica de VO2máx centrado en lo que se lee: el de Garmin, su margen y la media estimada (`core`)
+ * más el 80 % central de las estimaciones de cada carrera (`spread`), que son muy ruidosas. Así una carrera
+ * suelta no aplasta el resto; las que quedan fuera siguen en la tabla. Extremos en múltiplos de `step`.
+ */
+export function vo2AxisRange(
+  core: number[],
+  spread: number[],
+  step = 2,
+): { min: number; max: number; ticks: number } | undefined {
+  const sorted = spread.filter(Number.isFinite).toSorted((a, b) => a - b);
+  const q = (p: number) => sorted[Math.round(p * (sorted.length - 1))];
+  const values = [...core.filter(Number.isFinite), ...(sorted.length ? [q(0.1), q(0.9)] : [])];
+  if (!values.length) return undefined;
+  let min = Math.floor((Math.min(...values) - 0.5) / step) * step;
+  let max = Math.ceil((Math.max(...values) + 0.5) / step) * step;
+  // Al menos 3 intervalos, para que un VO2máx estable no parezca una gran subida
+  while ((max - min) / step < 3) {
+    min -= step;
+    max += step;
+  }
+  return { min, max, ticks: (max - min) / step };
+}

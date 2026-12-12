@@ -149,10 +149,13 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
 
 <style>
   /* Calendario anual: columnas = semanas (lunes arriba), celdas = días; colores fijados aquí */
+  /* Una columna por semana que se reparte todo el ancho de la tarjeta: las celdas crecen con ella (cuadradas) */
   .cal-grid {
-    display: flex;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 3px;
-    width: max-content;
+    width: 100%;
   }
   .cal-week {
     display: flex;
@@ -161,10 +164,10 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
   }
   .cal-month {
     height: 0.875rem;
-    width: 0.75rem;
     font-size: 0.625rem;
     line-height: 0.875rem;
     white-space: nowrap;
+    overflow: visible;
     color: #a1a1aa;
   }
   .cal-day {
@@ -172,6 +175,11 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
     width: 0.75rem;
     height: 0.75rem;
     border-radius: 0;
+  }
+  .cal-week .cal-day {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
   }
   .cal-out {
     visibility: hidden;
@@ -208,6 +216,7 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
   @container (width < 50rem) {
     .cal-grid {
       display: grid;
+      grid-auto-flow: row;
       grid-template-columns: repeat(27, minmax(0, 1fr));
       gap: 0.75rem 2px;
       width: 100%;
@@ -216,15 +225,6 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
     }
     .cal-week {
       gap: 2px;
-    }
-    .cal-week .cal-day {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 1;
-    }
-    .cal-month {
-      width: auto;
-      overflow: visible;
     }
   }
 </style>

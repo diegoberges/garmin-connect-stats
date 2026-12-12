@@ -29,6 +29,9 @@ export interface ChartSeries {
   /** Puntos en cada valor: por defecto en las series normales sí y en las tenues no. `true` en una tenue los pone
    * (p. ej. cada rodaje, que es el dato medido) y `false` en una normal los quita (p. ej. la media). */
   points?: boolean;
+  /** `false`: solo puntos, sin unirlos (medidas sueltas y ruidosas, p. ej. el VO2máx estimado de cada carrera).
+   * Los puntos se ven siempre, aunque el eje tenga muchas categorías. */
+  line?: boolean;
 }
 
 export interface ChartSpec {

@@ -2,7 +2,8 @@
 /**
  * Tarjeta con gráfica + vista de tabla accesible ("Ver datos"; sin `table`, se genera desde el spec). El subtítulo dice en una línea qué se compara;
  * la fórmula y la evidencia van en `how` ("Cómo se calcula", plegado). Lo que se pase como hijo se añade al
- * final (p. ej. una gráfica secundaria plegada); el hueco `controls` va junto al título (p. ej. un `FilterGroup`).
+ * final (p. ej. una gráfica secundaria plegada); el hueco `controls` va junto al título (p. ej. un `FilterGroup`) y
+ * el hueco `lead`, entre el subtítulo y la gráfica (p. ej. la cifra de hoy).
  */
 import type { ChartSpec } from '../lib/chart-spec';
 import Collapsible from './Collapsible.astro';
@@ -37,6 +38,7 @@ const hasData = spec.series.some((s) => s.data.some((v) => v !== null && v !== u
     <Heading class="type-card">{title}</Heading>
   )}
   {subtitle && <p class="mt-1.5 max-w-[80ch] text-sm text-muted-foreground">{subtitle}</p>}
+  <slot name="lead" />
   {hasData ? (
     <figure
       class="mt-2 w-full min-w-0"

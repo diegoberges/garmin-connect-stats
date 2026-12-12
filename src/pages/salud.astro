@@ -20,11 +20,9 @@ import {
   getHrReference,
   getWeights,
   getFitnessAge,
-  getVo2Max,
   type Activity,
   type DayHealth,
   type FitnessAge,
-  type Vo2Point,
 } from '../lib/garmin';
 import { addDays, isoDate, weekStart } from '../lib/dates';
 import { mean } from '../lib/stats';
@@ -41,7 +39,6 @@ import {
 } from '../lib/baseline';
 import { dayLabel, hoursMinutes, int, km, shortDate } from '../lib/format';
 import type { ChartSeries, ChartSpec } from '../lib/chart-spec';
-import { vo2Percentile } from '../lib/vo2-norms';
 import { type AlertLevel, alertHistory, resolveThresholds, type SleepFatigueAlert } from '../lib/sleep-alert';
 import { WARMUP_DAYS, dailyLoad, estimateHrParams, pmc } from '../lib/load';
 import { READINESS_WEIGHTS, readiness, readinessLabel } from '../lib/readiness';
@@ -59,7 +56,6 @@ const client = clientFor(Astro.locals);
 const today = isoDate();
 
 let all: DayHealth[] = [];
-let vo2: Vo2Point[] = [];
 let fitness: FitnessAge | undefined;
 let acts: Activity[] | undefined;
 let hrRef: { restingHr: number; maxHr: number } | undefined;
@@ -69,9 +65,8 @@ let error: unknown;
 if (client) {
   try {
     const from = addDays(today, -(FETCH_DAYS - 1));
-    [all, vo2, fitness, acts, hrRef, weights, heart] = await Promise.all([
+    [all, fitness, acts, hrRef, weights, heart] = await Promise.all([
       getDailyHealth(client, from, today),
-      getVo2Max(client, from, today).catch(() => []),
       getFitnessAge(client).catch(() => undefined),
       // Para la forma (TSB) de la disposición: si falla, se calcula sin ella
       getActivities(client, addDays(from, -WARMUP_DAYS), today).catch(() => undefined),
@@ -256,32 +251,6 @@ const pct7h = sleptNights.length
   : undefined;
 
 // ---------- Vida sana ----------
-const lastVo2 = vo2.at(-1);
-const vo2Spec: ChartSpec = {
-  type: 'line',
-  categories: vo2.map((p) => shortDate(p.date)),
-  band: {
-    name: 'Margen de error del reloj (±5 %)',
-    data: vo2.map((p) => [Math.round(p.value * 0.95 * 10) / 10, Math.round(p.value * 1.05 * 10) / 10]),
-  },
-  series: [{ name: 'VO2máx', data: vo2.map((p) => p.value), color: 3 }],
-  format: 'dec1',
-  height: 220,
-  yTicks: 3,
-};
-const sex = Astro.locals.settings.sex;
-const vo2Age = fitness?.age;
-const vo2Pct = lastVo2 && sex && vo2Age !== undefined ? vo2Percentile(lastVo2.value, vo2Age, sex) : undefined;
-/** Posición (0–100 %) de un valor en la escala P5–P95 del grupo */
-const scalePos = (value: number) => {
-  if (!vo2Pct) return 0;
-  const lo = vo2Pct.marks[0].value;
-  const hi = vo2Pct.marks.at(-1)!.value;
-  return Math.min(100, Math.max(0, ((value - lo) / (hi - lo)) * 100));
-};
-const firstVo2 = vo2[0];
-const vo2Change = lastVo2 && firstVo2 && vo2.length > 1 ? lastVo2.value - firstVo2.value : undefined;
-
 const intensity = weeklyIntensity(all, WEEKS, today, acts ?? []);
 const fullWeeks = intensity.slice(0, -1); // la semana en curso aún no ha terminado
 const weeksMet = fullWeeks.filter((w) => w.total >= 150).length;
@@ -804,26 +773,36 @@ const TONE = {
         <h2 id="vida-sana" class={sectionTitle}>
           Vida sana
         </h2>
-        <div class:list={['grid gap-6', fitness?.fitnessAge !== undefined && lastVo2 && 'lg:grid-cols-2']}>
+        <div class="grid gap-6">
           {fitness?.fitnessAge !== undefined && (
-            <section class:list={[card, 'flex flex-col p-5']}>
-              <h3 class="type-card">Edad física</h3>
-              <p class="mt-2 flex items-baseline gap-2">
-                <span class="type-kpi">{km(fitness.fitnessAge)}</span>
-                <span class="text-sm text-muted-foreground">años</span>
-              </p>
-              {ageDiff !== undefined && (
-                <p class:list={['text-sm font-medium', ageDiff >= 0 ? 'text-green-400' : 'text-red-400']}>
-                  {ageDiff >= 0 ? `${km(ageDiff)} años menos` : `${km(-ageDiff)} años más`} que tu edad ({age})
+            <section class:list={[card, 'grid gap-x-10 gap-y-3 p-5 lg:grid-cols-2']}>
+              {/* Sola a todo el ancho: la cifra y las notas a la izquierda, las palancas a la derecha */}
+              <div class="flex flex-col">
+                <h3 class="type-card">Edad física</h3>
+                <p class="mt-2 flex items-baseline gap-2">
+                  <span class="type-kpi">{km(fitness.fitnessAge)}</span>
+                  <span class="text-sm text-muted-foreground">años</span>
                 </p>
-              )}
-              {fitness.achievable !== undefined && fitness.achievable < fitness.fitnessAge && (
-                <p class="mt-1 text-sm text-muted-foreground">
-                  Podrías llegar a {km(fitness.achievable)} años con estas palancas:
+                {ageDiff !== undefined && (
+                  <p class:list={['text-sm font-medium', ageDiff >= 0 ? 'text-green-400' : 'text-red-400']}>
+                    {ageDiff >= 0 ? `${km(ageDiff)} años menos` : `${km(-ageDiff)} años más`} que tu edad ({age})
+                  </p>
+                )}
+                {fitness.achievable !== undefined && fitness.achievable < fitness.fitnessAge && (
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    Podrías llegar a {km(fitness.achievable)} años con estas palancas.
+                  </p>
+                )}
+                <p class="mt-auto pt-3 text-xs text-muted-foreground">
+                  Cálculo de Garmin a partir de VO2máx, actividad vigorosa, FC en reposo e IMC. Las metas son las suyas:
+                  la del IMC no tiene en cuenta la masa muscular, así que tómala como orientativa.
                 </p>
-              )}
+                <RelatedLink href="/rendimiento#vo2" class="mt-1">
+                  Tu VO2máx, su percentil para tu edad y su evolución, en Rendimiento
+                </RelatedLink>
+              </div>
               {fitness.levers.length > 0 && (
-                <ul class="mt-3 divide-y text-sm divide-border">
+                <ul class="divide-y text-sm divide-border lg:self-center">
                   {fitness.levers.map((l) => (
                     <li class="flex items-baseline justify-between gap-3 py-2">
                       <span>
@@ -838,91 +817,6 @@ const TONE = {
                   ))}
                 </ul>
               )}
-              {/* Al pie, alineada con la nota de VO2máx: la tarjeta se estira a la altura de su vecina */}
-              <p class="pt-3 text-xs text-muted-foreground">
-                Cálculo de Garmin a partir de VO2máx, actividad vigorosa, FC en reposo e IMC. Las metas son las suyas:
-                la del IMC no tiene en cuenta la masa muscular, así que tómala como orientativa.
-              </p>
-            </section>
-          )}
-
-          {lastVo2 && (
-            <section class:list={[card, 'min-w-0 p-5']}>
-              <div class="flex items-baseline justify-between gap-3">
-                <h3 class="type-card">VO2máx</h3>
-                <span class="text-xs text-muted-foreground">a {shortDate(lastVo2.date)}</span>
-              </div>
-              <p class="mt-2 flex items-baseline gap-2">
-                <span class="type-kpi">{km(lastVo2.value)}</span>
-                <span class="text-sm text-muted-foreground">ml/kg/min</span>
-              </p>
-              {vo2Change !== undefined && (
-                <p class="text-sm text-muted-foreground">
-                  {Math.abs(vo2Change) < lastVo2.value * 0.05
-                    ? 'Estable en 90 días (los cambios menores del 5 % están dentro del margen del reloj).'
-                    : `${vo2Change > 0 ? '+' : '−'}${km(Math.abs(vo2Change))} en 90 días.`}
-                </p>
-              )}
-              {vo2Pct ? (
-                <div class="mt-4">
-                  <p class="text-sm">
-                    <span class="font-semibold">
-                      {vo2Pct.bound === 'above'
-                        ? 'Por encima del percentil 95'
-                        : vo2Pct.bound === 'below'
-                          ? 'Por debajo del percentil 5'
-                          : `Percentil ${vo2Pct.percentile}`}
-                    </span>
-                    <span class="text-muted-foreground">
-                      {' '}
-                      · {sex === 'male' ? 'hombres' : 'mujeres'} de {vo2Pct.group} años
-                    </span>
-                  </p>
-                  <div class="relative mt-6 mb-5 h-2 bg-linear-to-r from-muted to-(--viz-1)" aria-hidden="true">
-                    {vo2Pct.marks
-                      .filter((m) => [25, 50, 75, 90].includes(m.p))
-                      .map((m) => (
-                        <span
-                          class="absolute top-full mt-1 -translate-x-1/2 text-[10px] tabular-nums text-muted-foreground"
-                          style={`left:${scalePos(m.value)}%`}
-                        >
-                          P{m.p}
-                        </span>
-                      ))}
-                    <span
-                      class="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-foreground shadow-sm"
-                      style={`left:${scalePos(lastVo2.value)}%`}
-                    />
-                  </div>
-                  <p class="text-xs text-muted-foreground">
-                    Referencia FRIEND (pruebas de esfuerzo en cinta, 2015). Orientativo: el VO2máx del reloj tiene un
-                    margen de ±5 %.
-                  </p>
-                </div>
-              ) : (
-                <p class="mt-3 text-xs text-muted-foreground">
-                  {!sex
-                    ? 'Indica tu sexo en el menú de perfil para ver en qué percentil estás para tu edad.'
-                    : 'Falta tu edad (llega con la Edad física de Garmin) para calcular el percentil.'}
-                </p>
-              )}
-              {vo2.length > 1 && (
-                <>
-                  <figure
-                    class="mt-2 w-full min-w-0"
-                    data-chart={JSON.stringify(vo2Spec)}
-                    aria-label="Evolución del VO2máx"
-                    style="min-height:220px"
-                  />
-                  <DataTable title="VO2máx" spec={vo2Spec} categoryLabel="Fecha" />
-                </>
-              )}
-              <p class="mt-2 text-xs text-muted-foreground">
-                Es el marcador con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad.
-              </p>
-              <RelatedLink href="/rendimiento#vo2" class="mt-1">
-                Tu VO2máx estimado carrera a carrera, en Rendimiento
-              </RelatedLink>
             </section>
           )}
         </div>
