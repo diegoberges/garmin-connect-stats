@@ -215,24 +215,28 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
             data-dropdown-toggle="cmp-type-menu"
             data-dropdown-placement="bottom-start"
             type="button"
-            class="-ml-2 flex flex-wrap items-center gap-x-2 rounded-lg px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+            class="-ml-2 flex flex-wrap items-center gap-x-2 px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
             aria-label={`Tipo de actividad: ${typeTitle}`}
           >
-            Comparador <span class="whitespace-nowrap">· {typeTitle}</span>
-            <svg class="h-4 w-4 shrink-0 text-muted-foreground" fill="none" viewBox="0 0 10 6" aria-hidden="true">
-              <path
-                stroke="currentColor"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="m1 1 4 4 4-4"
-              />
-            </svg>
+            {/* En móvil el tipo (con su flecha) baja a su línea, sin el «·» delante */}
+            Comparador <span class="max-sm:hidden">·</span>
+            <span class="inline-flex items-center gap-2 whitespace-nowrap max-sm:basis-full">
+              {typeTitle}
+              <svg class="h-4 w-4 shrink-0 text-muted-foreground" fill="none" viewBox="0 0 10 6" aria-hidden="true">
+                <path
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="m1 1 4 4 4-4"
+                />
+              </svg>
+            </span>
           </button>
         </h1>
         <div
           id="cmp-type-menu"
-          class="z-50 hidden max-h-96 w-80 overflow-y-auto border border-border bg-popover text-popover-foreground rounded-md shadow-md"
+          class="z-50 hidden max-h-96 w-80 overflow-y-auto border border-border bg-popover text-popover-foreground shadow-md"
         >
           <ul class="py-1 text-sm" aria-label="Tipo de actividad">
             {[
@@ -275,7 +279,12 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
       <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-sm text-muted-foreground">Años (máx. {MAX_YEARS}):</span>
-          <FilterGroup items={yearItems} label={`Años (máx. ${MAX_YEARS})`} />
+          <FilterGroup items={yearItems} label={`Años (máx. ${MAX_YEARS})`} multiple />
+          {years.length === MAX_YEARS && (
+            <span class="w-full text-xs text-muted-foreground">
+              Al elegir otro, sale el más antiguo de los elegidos.
+            </span>
+          )}
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-sm text-muted-foreground">Comparar:</span>

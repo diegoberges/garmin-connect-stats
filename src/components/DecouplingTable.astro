@@ -1,0 +1,50 @@
+---
+/** Tabla de desacoplamiento de tiradas largas (Rendimiento › Eficiencia): fecha, tirada y % con su palabra. */
+import type { Activity, ActivityTrack } from '../lib/garmin';
+import { duration, km, shortDate } from '../lib/format';
+
+interface Props {
+  rows: { run: Activity; d: NonNullable<ActivityTrack['decoupling']> }[];
+  caption: string;
+  class?: string;
+}
+const { rows, caption, class: className } = Astro.props;
+
+/** El estado en palabra y en color (nunca solo color): < 5 % buena base, < 10 % vigilar, si no, alto. */
+function tone(pct: number): { word: string; cls: string } {
+  if (pct < 5) return { word: 'buena base', cls: 'text-green-400' };
+  if (pct < 10) return { word: 'vigilar', cls: 'text-amber-300' };
+  return { word: 'alto', cls: 'text-red-400' };
+}
+---
+
+<table class:list={['w-full text-sm', className]}>
+  <caption class="sr-only">
+    {caption}
+  </caption>
+  <tbody class="tabular-nums">
+    {rows.map(({ run, d }) => {
+      const t = tone(d.pct);
+      return (
+        <tr class="border-t border-border">
+          <td class="py-2 pr-3 whitespace-nowrap text-muted-foreground">{shortDate(run.date)}</td>
+          <td class="py-2 pr-3">
+            <a
+              href={`/actividades/${run.id}`}
+              class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+            >
+              {run.name}
+            </a>
+            <span class="block text-xs text-muted-foreground">
+              {km(run.distanceKm)} km · {duration(run.movingS)}
+            </span>
+          </td>
+          <td class:list={['py-2 text-right font-semibold whitespace-nowrap', t.cls]}>
+            {d.pct >= 0 ? '' : '−'}
+            {km(Math.abs(d.pct))} %<span class="block text-xs font-normal">{t.word}</span>
+          </td>
+        </tr>
+      );
+    })}
+  </tbody>
+</table>

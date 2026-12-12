@@ -8,6 +8,7 @@ import ConnectPrompt from '../components/ConnectPrompt.astro';
 import PageIndex from '../components/PageIndex.astro';
 import ErrorState from '../components/ErrorState.astro';
 import ChartCard from '../components/ChartCard.astro';
+import FormStatusCard from '../components/FormStatusCard.astro';
 import Collapsible from '../components/Collapsible.astro';
 import RelatedLink from '../components/RelatedLink.astro';
 import FilterGroup from '../components/FilterGroup.astro';
@@ -15,6 +16,7 @@ import DataTable from '../components/DataTable.astro';
 import {
   clientFor,
   getActivities,
+  getAllActivities,
   getDailyHealth,
   getHeartHistory,
   getHrReference,
@@ -31,7 +33,6 @@ import {
   RHR_WINDOW,
   deltaTrend,
   hrvTrend,
-  sleepDebt,
   stepTarget,
   todayStatus,
   weeklyIntensity,
@@ -40,7 +41,8 @@ import {
 import { dayLabel, hoursMinutes, int, km, shortDate } from '../lib/format';
 import type { ChartSeries, ChartSpec } from '../lib/chart-spec';
 import { type AlertLevel, alertHistory, resolveThresholds, type SleepFatigueAlert } from '../lib/sleep-alert';
-import { WARMUP_DAYS, dailyLoad, estimateHrParams, pmc } from '../lib/load';
+import { WARMUP_DAYS, estimateHrParams } from '../lib/load';
+import { formStatus, freshnessByDate } from '../lib/form-status';
 import { READINESS_WEIGHTS, readiness, readinessLabel } from '../lib/readiness';
 import { weightChange, weightTrend } from '../lib/weight';
 import { card } from '../lib/ui';
@@ -68,8 +70,11 @@ if (client) {
     [all, fitness, acts, hrRef, weights, heart] = await Promise.all([
       getDailyHealth(client, from, today),
       getFitnessAge(client).catch(() => undefined),
-      // Para la forma (TSB) de la disposición: si falla, se calcula sin ella
-      getActivities(client, addDays(from, -WARMUP_DAYS), today).catch(() => undefined),
+      // Estado de forma de hoy y frescura de la disposición: todo el historial (memo de 6 h); si falla, lo
+      // reciente; si también falla, la página se muestra sin ellas
+      getAllActivities(client, today).catch(() =>
+        getActivities(client, addDays(from, -WARMUP_DAYS), today).catch(() => undefined),
+      ),
       getHrReference(client).catch(() => undefined),
       getWeights(client, from, today).catch(() => []),
       // 12 meses de FC en reposo y VFC (memo de 6 h); si falla, la página se muestra sin esas gráficas
@@ -119,6 +124,8 @@ const state =
     ? {
         ...STATE_TEXT.normal,
         title: `En tu rango, salvo ${signalName(offSignal.label)}`,
+        // Borde ámbar como la señal: un borde verde junto a «Fuera de rango» se leía contradictorio
+        tone: 'warn' as const,
         text: 'Una sola señal fuera de lo habitual no basta para cambiar el plan; si mañana se suma otra, conviene un día más suave.',
       }
     : STATE_TEXT[status.state];
@@ -153,12 +160,11 @@ const wakeTime =
 const nightIsToday = lastNight?.date === today;
 
 // ---------- Disposición (readiness) ----------
-const tsb = new Map<string, number>();
-if (acts) {
-  const hr = { ...(hrRef ?? estimateHrParams(acts)), sex: Astro.locals.settings.sex };
-  for (const pt of pmc(dailyLoad(acts, addDays(today, -(FETCH_DAYS - 1 + WARMUP_DAYS)), today, hr)))
-    if (pt.formPct !== undefined) tsb.set(pt.date, pt.form);
-}
+// Estado de forma de hoy (con todas las actividades y ventana fija, como en Rendimiento) y su frescura diaria
+const form = acts?.length
+  ? formStatus(acts, today, { ...(hrRef ?? estimateHrParams(acts)), sex: Astro.locals.settings.sex })
+  : undefined;
+const tsb = form ? freshnessByDate(form.points) : new Map<string, number>();
 const settingsTarget = Astro.locals.settings.alert?.sleepTargetH;
 // Si la noche de hoy no se ha sincronizado, la disposición es la de ayer
 const readyDate =
@@ -188,7 +194,7 @@ const hrvSpec: ChartSpec = {
     data: hrv.map((p) => (p.low !== undefined ? [Math.round(p.low), Math.round(p.high!)] : null)),
   },
   series: [
-    { name: 'Media 7 días', data: hrv.map((p) => r(p.avg7)), color: 1 },
+    { name: 'Media 7 días', data: hrv.map((p) => r(p.avg7)), color: 1, endLabel: true },
     { name: 'Cada noche', data: hrv.map((p) => v(p.daily)), color: 1, faint: true },
   ],
   format: 'ms',
@@ -203,7 +209,7 @@ const rhrSpec: ChartSpec = {
       p.base !== undefined ? [Math.round(p.base - RHR_ALERT_BPM), Math.round(p.base + RHR_ALERT_BPM)] : null,
     ),
   },
-  series: [{ name: 'FC en reposo', data: rhr.map((p) => v(p.value)), color: 2 }],
+  series: [{ name: 'FC en reposo', data: rhr.map((p) => v(p.value)), color: 2, endLabel: true }],
   format: 'bpm',
 };
 const needs = view.map((d) => d.sleepNeedS).filter((x): x is number => x !== undefined);
@@ -213,7 +219,8 @@ const avgNeed = needs.length ? mean(needs) : undefined;
 const alertByDate = new Map(alerts.map((a) => [a.date, a]));
 const sleepOf = (level?: AlertLevel) =>
   view.map((d) => (alertByDate.get(d.date)?.level === level ? v(d.sleepS) : null));
-const sleepSeries: ChartSeries[] = [{ name: 'Sueño', data: sleepOf(undefined), color: 1 }];
+// Estilo «cuaderno de laboratorio»: las noches anteriores en gris y anoche en color
+const sleepSeries: ChartSeries[] = [{ name: 'Sueño', data: sleepOf(undefined), color: 1, highlightLast: true }];
 if (alerts.some((a) => a.level === 'warning')) {
   sleepSeries.push({ name: 'Alerta de fatiga · aviso', data: sleepOf('warning'), color: 4 });
 }
@@ -230,7 +237,7 @@ const sleepSpec: ChartSpec = {
 };
 const levelText = (a?: SleepFatigueAlert) => (a ? (a.level === 'high' ? 'Alto' : 'Aviso') : '—');
 const sleepTable = {
-  headers: ['Noche', 'Sueño', 'Alerta', 'Noches cortas (7 d)', 'Deuda 7 días'],
+  headers: ['Noche', 'Sueño', 'Alerta', 'Noches cortas (7 d)'],
   rows: view.toReversed().map((d) => {
     const a = alertByDate.get(d.date);
     return [
@@ -238,12 +245,10 @@ const sleepTable = {
       d.sleepS !== undefined ? hoursMinutes(d.sleepS) : '—',
       levelText(a),
       a ? `${a.shortNights} de ${a.nightsWithData}` : '—',
-      a ? hoursMinutes(a.debtS) : '—',
     ];
   }),
 };
 const hm1 = (h: number) => String(h).replace('.', ',');
-const debt = sleepDebt(all);
 const sleptNights = view.filter((d) => d.sleepS !== undefined);
 const avgSleep = sleptNights.length ? mean(sleptNights.map((d) => d.sleepS!)) : undefined;
 const pct7h = sleptNights.length
@@ -281,7 +286,7 @@ const steps30 = stepsOf(view);
 const stepsSpec: ChartSpec = {
   type: 'bar',
   categories: cats,
-  series: [{ name: 'Pasos', data: view.map((d) => v(d.steps)), color: 1 }],
+  series: [{ name: 'Pasos', data: view.map((d) => v(d.steps)), color: 1, highlightLast: true }],
   format: 'int',
   reference: { value: target, label: `Meta ${int(target)}` },
 };
@@ -440,6 +445,7 @@ const TONE = {
       class="mb-4"
       items={[
         { href: '#hoy', label: 'Hoy' },
+        ...(form?.now ? [{ href: '#forma', label: 'Forma' }] : []),
         { href: '#recuperacion', label: 'Recuperación' },
         { href: '#vida-sana', label: 'Vida sana' },
         { href: '#contexto', label: 'Contexto' },
@@ -455,9 +461,11 @@ const TONE = {
     <div class="space-y-8">
       {/* ---------- Hoy ---------- */}
       <section class:list={[card, 'border-l-4 p-5', TONE[state.tone]]} aria-labelledby="hoy">
-        {/* min-w-0: sin él, a 320 px las cifras sin partir ensanchan la columna y el contenido sale de la tarjeta */}
-        <div class="grid gap-6 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
-          <div>
+        {/* min-w-0: sin él, a 320 px las cifras sin partir ensanchan la columna y el contenido sale de la tarjeta.
+            En móvil: veredicto, señales y, al final, la explicación; en escritorio, veredicto y explicación a la
+            izquierda y señales a la derecha. */}
+        <div class="grid gap-x-6 gap-y-4 lg:grid-cols-[1fr_1.4fr] lg:grid-rows-[auto_1fr] [&>*]:min-w-0">
+          <div class="lg:col-start-1 lg:row-start-1">
             <h2 id="hoy" class={sectionTitle}>
               Hoy
             </h2>
@@ -473,12 +481,14 @@ const TONE = {
               </p>
             )}
             <p class="type-title mt-2">{state.title}</p>
-            <p class="mt-1 text-sm text-muted-foreground">{state.text}</p>
+          </div>
+          <div class="lg:col-start-1 lg:row-start-2">
+            <p class="text-sm text-muted-foreground">{state.text}</p>
             <p class="mt-3 text-xs text-muted-foreground">
               Cada señal se compara con tu propio rango de los últimos 1–2 meses, no con valores de referencia.
             </p>
           </div>
-          <div class="space-y-4">
+          <div class="space-y-4 max-lg:row-start-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <ul class="divide-y divide-border">
               {status.signals.map((s) => (
                 <li class="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
@@ -513,14 +523,17 @@ const TONE = {
                     <span class="text-sm text-muted-foreground">/100</span>
                   </p>
                 </div>
-                <p class="text-sm font-medium">{readinessLabel(ready.score)}</p>
-                {lowParts.length > 0 && (
-                  <p class="mt-1 text-xs font-medium text-amber-300">
-                    Pide atención:{' '}
-                    {lowParts.map((x) => `${x.label.toLowerCase()} (${PART_VALUE[x.key](x.value)})`).join(', ')}, por
-                    debajo de tu normal.
-                  </p>
-                )}
+                {/* Un solo mensaje: la etiqueta del total y, si algo tira hacia abajo, qué (no «normal» y «Pide
+                    atención» a la vez) */}
+                <p class="text-sm font-medium">
+                  {readinessLabel(ready.score)}
+                  {lowParts.length > 0 && (
+                    <span class="text-amber-300">
+                      , pero baja por{' '}
+                      {lowParts.map((x) => `${x.label.toLowerCase()} (${PART_VALUE[x.key](x.value)})`).join(', ')}
+                    </span>
+                  )}
+                </p>
                 <Collapsible summary="Desglose y cómo se calcula" class="mt-2">
                   <ul class="space-y-0.5 text-xs">
                     {ready.parts.map((part) => (
@@ -537,20 +550,26 @@ const TONE = {
                   <p class="mt-2 text-xs text-muted-foreground">
                     Cada componente se mide en desviaciones estándar (DE) frente a tu media de 60 días; 50 es tu día
                     normal. Pesos: VFC {READINESS_WEIGHTS.hrv * 100} %, FC en reposo {READINESS_WEIGHTS.rhr * 100} %,
-                    sueño {READINESS_WEIGHTS.sleep * 100} % (frente a tu objetivo) y forma {READINESS_WEIGHTS.tsb * 100}{' '}
-                    %{ready.missing.length ? '; los que faltan se reparten entre el resto' : ''}. Aquí la VFC es la de
-                    anoche (en la lista de arriba, la media de 7 días) y la forma es la de Rendimiento (forma física
-                    menos fatiga). Orientativa: no es un modelo validado.
+                    sueño {READINESS_WEIGHTS.sleep * 100} % (frente a tu objetivo) y frescura{' '}
+                    {READINESS_WEIGHTS.tsb * 100} %
+                    {ready.missing.length ? '; los que faltan se reparten entre el resto' : ''}. Aquí la VFC es la de
+                    anoche (en la lista de arriba, la media de 7 días) y la frescura es la del estado de forma, aquí
+                    debajo (forma física menos fatiga). Orientativa: no es un modelo validado.
                   </p>
                 </Collapsible>
-                <RelatedLink href="/rendimiento#estado" class="mt-1">
-                  Tu forma y tu carga, en Rendimiento
-                </RelatedLink>
+                {form?.now && (
+                  <RelatedLink href="#forma" class="mt-1">
+                    Tu estado de forma (carga), aquí debajo
+                  </RelatedLink>
+                )}
               </div>
             )}
           </div>
         </div>
       </section>
+
+      {/* ---------- Estado de forma de hoy (carga), junto a Hoy ---------- */}
+      {form && <FormStatusCard status={form} />}
 
       {/* ---------- Recuperación ---------- */}
       <section class="space-y-4" aria-labelledby="recuperacion">
@@ -562,11 +581,7 @@ const TONE = {
           class:list={[card, 'grid scroll-mt-4 gap-6 p-4 lg:grid-cols-[14rem_1fr]']}
           aria-labelledby="alertas-titulo"
         >
-          <dl class="grid grid-cols-2 content-start gap-4 sm:grid-cols-3 lg:grid-cols-1">
-            <div>
-              <dt class="type-label">Deuda (7 noches)</dt>
-              <dd class="type-value whitespace-nowrap">{debt.nights ? hoursMinutes(debt.debtS) : '—'}</dd>
-            </div>
+          <dl class="grid grid-cols-2 content-start gap-4 lg:grid-cols-1">
             <div>
               <dt class="type-label">Media por noche</dt>
               <dd class="type-value whitespace-nowrap">{hoursMinutes(avgSleep)}</dd>

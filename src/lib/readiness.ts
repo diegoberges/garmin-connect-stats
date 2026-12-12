@@ -5,7 +5,7 @@
  *   VFC de anoche          35 %   z = (ln VFC − media ln 60 d) / DE
  *   FC en reposo           25 %   z = −(FC − media 60 d) / DE          (más alta = peor)
  *   Sueño de anoche        25 %   z = (dormido − objetivo) / DE del sueño 60 d
- *   Forma (TSB)            15 %   z = (TSB − media 60 d) / DE
+ *   Frescura (TSB)         15 %   z = (TSB − media 60 d) / DE
  *
  * Cada z se limita a ±3. Puntuación = 50 + 15 × Σ(peso × z) / Σ(pesos disponibles), entre 0 y 100:
  * 50 es tu día normal; cada desviación típica media suma o resta 15 puntos. Hacen falta al menos
@@ -40,7 +40,7 @@ const LABELS: Record<ReadinessKey, string> = {
   hrv: 'VFC de anoche',
   rhr: 'FC en reposo',
   sleep: 'Sueño de anoche',
-  tsb: 'Forma',
+  tsb: 'Frescura',
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));

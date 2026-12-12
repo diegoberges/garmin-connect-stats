@@ -216,7 +216,7 @@ const speedText = (v?: number) => (v === undefined ? '—' : kind === 'cycling' 
             data-dropdown-toggle="type-menu"
             data-dropdown-placement="bottom-start"
             type="button"
-            class="-ml-2 flex items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+            class="-ml-2 flex items-center gap-2 px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
             aria-label={`Tipo de actividad: ${title}`}
           >
             {title}
@@ -233,7 +233,7 @@ const speedText = (v?: number) => (v === undefined ? '—' : kind === 'cycling' 
         </h1>
         <div
           id="type-menu"
-          class="z-50 hidden max-h-96 w-72 overflow-y-auto border border-border bg-popover text-popover-foreground rounded-md shadow-md"
+          class="z-50 hidden max-h-96 w-72 overflow-y-auto border border-border bg-popover text-popover-foreground shadow-md"
         >
           <ul class="py-1 text-sm" aria-label="Tipo de actividad">
             {[[ALL, all.length] as const, ...(runTypes > 1 ? [[RUN, runCount] as const] : []), ...types].map(

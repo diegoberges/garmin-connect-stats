@@ -87,9 +87,9 @@ const distItems = [
   { href: distHref(), label: 'Todas', active: !distCat },
   ...progress.map(({ cat }) => ({ href: distHref(cat), label: cat, active: cat === distCat })),
 ];
-/** Columnas de las marcas según cuántas haya: una sola tarjeta no queda perdida en una rejilla de cuatro */
+/** Columnas de las marcas según cuántas haya. Una sola ocupa todo el ancho, en horizontal (sin hueco al lado). */
 const BEST_COLS: Record<number, string> = {
-  1: 'max-w-xl',
+  1: '',
   2: 'sm:grid-cols-2',
   3: 'sm:grid-cols-3',
   4: 'grid-cols-2 lg:grid-cols-4',
@@ -133,35 +133,39 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
       {progress.length > 0 && (
         <div class:list={['grid gap-4', BEST_COLS[progress.length]]}>
           {progress.map(({ cat, p }) => (
-            <div class:list={[card, 'p-4']}>
-              <p class="type-label">Mejor {catLabel(cat)}</p>
-              <p class="mt-1 type-kpi">{duration(raceTime(p.best))}</p>
-              <p class="mt-1 text-xs text-muted-foreground">
-                {pace(raceTime(p.best) / p.best.distanceKm)} /km ·{' '}
+            <div class:list={[card, 'p-4', progress.length === 1 && 'sm:flex sm:items-end sm:gap-x-10']}>
+              <div>
+                <p class="type-label">Mejor {catLabel(cat)}</p>
+                <p class="mt-1 type-kpi">{duration(raceTime(p.best))}</p>
+              </div>
+              <div>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  {pace(raceTime(p.best) / p.best.distanceKm)} /km ·{' '}
+                  <a
+                    href={`/actividades/${p.best.id}?desde=competiciones`}
+                    class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                    title={p.best.name}
+                  >
+                    {shortDate(p.best.date)} {p.best.date.slice(0, 4)}
+                  </a>
+                </p>
+                <p class="mt-1 text-xs">
+                  {p.previousBest && p.improvementS !== undefined ? (
+                    <span class="text-green-400">
+                      ↑ {duration(p.improvementS)} menos que tu marca anterior ({monthYear(p.previousBest.date)})
+                    </span>
+                  ) : (
+                    <span class="text-muted-foreground">Tu primera marca en esta distancia</span>
+                  )}
+                </p>
                 <a
-                  href={`/actividades/${p.best.id}?desde=competiciones`}
-                  class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                  title={p.best.name}
+                  href={distHref(cat)}
+                  class="mt-1 inline-block text-xs text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground"
+                  data-no-loading
                 >
-                  {shortDate(p.best.date)} {p.best.date.slice(0, 4)}
+                  Ver {p.count === 1 ? 'la competición' : `las ${p.count} competiciones`} de {catLabel(cat)}
                 </a>
-              </p>
-              <p class="mt-1 text-xs">
-                {p.previousBest && p.improvementS !== undefined ? (
-                  <span class="text-green-400">
-                    ↑ {duration(p.improvementS)} menos que tu marca anterior ({monthYear(p.previousBest.date)})
-                  </span>
-                ) : (
-                  <span class="text-muted-foreground">Tu primera marca en esta distancia</span>
-                )}
-              </p>
-              <a
-                href={distHref(cat)}
-                class="mt-1 inline-block text-xs text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground"
-                data-no-loading
-              >
-                Ver {p.count === 1 ? 'la competición' : `las ${p.count} competiciones`} de {catLabel(cat)}
-              </a>
+              </div>
             </div>
           ))}
         </div>

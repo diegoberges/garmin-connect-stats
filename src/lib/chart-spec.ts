@@ -32,6 +32,10 @@ export interface ChartSeries {
   /** `false`: solo puntos, sin unirlos (medidas sueltas y ruidosas, p. ej. el VO2máx estimado de cada carrera).
    * Los puntos se ven siempre, aunque el eje tenga muchas categorías. */
   line?: boolean;
+  /** «Cuaderno de laboratorio» en barras: la historia en gris y solo el último valor (hoy, anoche) en su color. */
+  highlightLast?: boolean;
+  /** «Cuaderno de laboratorio» en líneas: el último valor escrito al final de la línea, en el color de la serie. */
+  endLabel?: boolean;
 }
 
 export interface ChartSpec {

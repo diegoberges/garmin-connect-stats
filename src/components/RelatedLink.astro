@@ -8,15 +8,17 @@ interface Props {
   class?: string;
 }
 const { href, class: className } = Astro.props;
+// El texto sin espacios al final: así el espacio de no separación de la flecha es el único hueco y la flecha nunca
+// se queda sola en otra línea (el espacio que trae el slot permitiría partir justo ahí)
+const text = (await Astro.slots.render('default')).trim();
 ---
 
 <p class:list={['text-xs', className]}>
   <!-- biome-ignore lint/a11y/useAnchorContent: el texto del enlace llega por el slot -->
   <a
     {href}
-    class="inline-flex items-center gap-1 text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:min-h-10"
+    class="inline-block text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:py-2.5"
   >
-    <slot />
-    <span aria-hidden="true">→</span>
+    <Fragment set:html={text} />&nbsp;<span aria-hidden="true">→</span>
   </a>
 </p>

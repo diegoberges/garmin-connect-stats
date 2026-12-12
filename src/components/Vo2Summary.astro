@@ -48,8 +48,16 @@ function pctLabel(): string {
         <span class="text-sm text-muted-foreground">ml/kg/min</span>
       </p>
       {change !== undefined && <p class="text-sm text-muted-foreground">{changeText()}</p>}
+      {/* Sin percentil, el motivo va bajo la cifra (no suelto en la otra columna) */}
+      {!pct && (
+        <p class="mt-1 text-xs text-muted-foreground">
+          {sex
+            ? 'Falta tu edad (llega con la Edad física de Garmin) para calcular el percentil.'
+            : 'Indica tu sexo en el menú de perfil para ver en qué percentil estás para tu edad.'}
+        </p>
+      )}
     </div>
-    {pct ? (
+    {pct && (
       <div>
         <p class="text-sm">
           <span class="font-semibold">{pctLabel()}</span>
@@ -79,12 +87,6 @@ function pctLabel(): string {
           %.
         </p>
       </div>
-    ) : (
-      <p class="text-xs text-muted-foreground">
-        {!sex
-          ? 'Indica tu sexo en el menú de perfil para ver en qué percentil estás para tu edad.'
-          : 'Falta tu edad (llega con la Edad física de Garmin) para calcular el percentil.'}
-      </p>
     )}
   </div>
 )}

@@ -4,7 +4,6 @@
  *  - HRV: media de 7 días de ln(HRV nocturna) frente a una banda de 60 días (μ ± 0,75·σ).
  *    Protocolo de Plews/Altini; el multiplicador 0,75 está en el rango usado (0,5–1) y es heurístico.
  *  - FC en reposo y respiración: diferencia frente a la mediana de los 60 / 30 días previos.
- *  - Deuda de sueño: suma de lo que faltó frente a la necesidad que calcula Garmin, 7 noches.
  * Los umbrales de "fuera de rango" son heurísticos (no validados) y están aquí, en un solo sitio.
  */
 import { addDays, weekStart } from './dates';
@@ -17,7 +16,6 @@ export const RHR_WINDOW = 60;
 export const RHR_ALERT_BPM = 5;
 export const RESP_WINDOW = 30;
 export const RESP_ALERT_RPM = 1.5;
-export const SLEEP_DEBT_ALERT_S = 4 * 3600;
 
 const defined = (xs: (number | undefined)[]) => xs.filter((x): x is number => x !== undefined && Number.isFinite(x));
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -86,15 +84,6 @@ export function deltaTrend(
     const value = vals[i];
     return { date: d.date, value, base, delta: value !== undefined && base !== undefined ? value - base : undefined };
   });
-}
-
-/** Deuda de sueño de las últimas `nights` noches: Σ max(0, necesidad − dormido). */
-export function sleepDebt(days: DayHealth[], nights = 7): { debtS: number; nights: number } {
-  const recent = days.filter((d) => d.sleepS !== undefined && d.sleepNeedS !== undefined).slice(-nights);
-  return {
-    debtS: recent.reduce((acc, d) => acc + Math.max(0, d.sleepNeedS! - d.sleepS!), 0),
-    nights: recent.length,
-  };
 }
 
 export type SignalState = 'ok' | 'warn' | 'high' | 'calibrating' | 'nodata';
@@ -170,21 +159,6 @@ function respirationSignal(days: DayHealth[]): Signal | undefined {
   };
 }
 
-function sleepDebtSignal(days: DayHealth[], fmt: Fmt): Signal | undefined {
-  const debt = sleepDebt(days);
-  if (debt.nights < 3) return undefined;
-  return {
-    key: 'sleep',
-    label: 'Deuda de sueño',
-    state: debt.debtS >= SLEEP_DEBT_ALERT_S ? 'warn' : 'ok',
-    value: fmt.hm(debt.debtS),
-    detail:
-      debt.debtS < 600
-        ? 'Has cubierto tu necesidad de sueño en 7 noches'
-        : 'Lo que te faltó en 7 noches frente a la necesidad que calcula Garmin',
-  };
-}
-
 /** 0–1 señales fuera de rango: normal; 2: atención; ≥3: alerta. Con menos de 2 señales útiles, calibrando. */
 function dayState(signals: Signal[]): DayState {
   const usable = signals.filter((s) => s.state === 'ok' || s.state === 'warn' || s.state === 'high').length;
@@ -200,12 +174,9 @@ function dayState(signals: Signal[]): DayState {
  * La HRV por encima del rango se muestra pero no suma (puede ser buena o reflejar sobrecarga).
  */
 export function todayStatus(days: DayHealth[], fmt: Fmt) {
-  const signals = [
-    hrvSignal(days, fmt),
-    restingHrSignal(days),
-    respirationSignal(days),
-    sleepDebtSignal(days, fmt),
-  ].filter((x): x is Signal => x !== undefined);
+  const signals = [hrvSignal(days, fmt), restingHrSignal(days), respirationSignal(days)].filter(
+    (x): x is Signal => x !== undefined,
+  );
   return { state: dayState(signals), warns: signals.filter((x) => x.state === 'warn').length, signals };
 }
 

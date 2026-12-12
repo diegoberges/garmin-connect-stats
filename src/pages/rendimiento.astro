@@ -16,6 +16,7 @@ import DataTable from '../components/DataTable.astro';
 import RangeSelector from '../components/RangeSelector.astro';
 import YearCalendar from '../components/YearCalendar.astro';
 import Vo2Summary from '../components/Vo2Summary.astro';
+import DecouplingTable from '../components/DecouplingTable.astro';
 import {
   clientFor,
   getActivities,
@@ -39,24 +40,15 @@ import {
   FATIGUE_DAYS,
   FITNESS_DAYS,
   FORM_ZONES,
-  MONOTONY_HIGH,
-  RAMP_ALERT,
-  RAMP_WATCH,
   WARMUP_DAYS,
   WEEKLY_SPIKE_PCT,
   acwr,
-  acwrZone,
   bestEfforts,
   dailyLoad,
   estimateHrParams,
-  formZone,
-  monotonyStrain,
   pmc,
-  rampRate,
   todayModel,
-  weeklyChange,
   weeklyLoad,
-  type FormZone,
   type HrParams,
 } from '../lib/load';
 import { LOAD_SCOPES, SPORT_GROUPS, inLoadScope, parseLoadScope, periodVolumes } from '../lib/volume';
@@ -81,6 +73,7 @@ const WEEK_OPTIONS = [
 ];
 const requested = Number(Astro.locals.query.get('semanas'));
 const weeks = WEEK_OPTIONS.some((o) => o.value === requested) ? requested : 12;
+const periodLabel = WEEK_OPTIONS.find((o) => o.value === weeks)!.label;
 const scope = parseLoadScope(Astro.locals.query.get('carga'));
 
 const client = clientFor(Astro.locals);
@@ -140,29 +133,15 @@ const scoped = all.filter(inLoadScope(scope));
 // Gráficas de la sección Carga: el periodo y el filtro de carga elegidos
 const model = pmc(dailyLoad(scoped, loadFrom, today, hr));
 const visible = model.filter((p) => p.date >= from);
-// Cifras de hoy (estado de forma, sus indicadores y "¿Estás mejorando?"): todas las actividades y ventana fija
+// Cifras de hoy ("¿Estás mejorando?"): todas las actividades y ventana fija. El estado de forma de hoy, con sus
+// indicadores, está en Salud (FormStatusCard) y sale del mismo modelo.
 const todayPoints = todayModel(allHistory, today, hr);
 const nowP = todayPoints.at(-1);
-const weekAgo = todayPoints.at(-8);
-const fitnessChange = nowP && weekAgo ? nowP.fitness - weekAgo.fitness : undefined;
+// Sin gráfica de frescura, la de forma física/fatiga muestra su propio eje x
 const hasForm = visible.some((p) => p.formPct !== undefined);
-// Sin gráfica de forma, la de forma física/fatiga muestra su propio eje x
-const zone = nowP?.formPct !== undefined ? formZone(nowP.formPct) : undefined;
 
 const allWeeks = weeklyLoad(scoped, weeks + 5, today, hr);
 const shownWeeks = allWeeks.slice(-weeks);
-// Subida de la carga semanal (aviso de hoy): todas las actividades, independiente del periodo y del filtro
-const change = weeklyChange(weeklyLoad(allHistory, 6, today, hr));
-const spike = change?.pct !== undefined && change.pct >= WEEKLY_SPIKE_PCT;
-// Los días de fuerza se cuentan siempre, aunque el filtro de carga los deje fuera
-const strength4 =
-  weeklyLoad(all, 5, today, hr)
-    .slice(0, -1)
-    .reduce((a, w) => a + w.strengthDays, 0) / 4;
-const ratioNow = nowP?.formPct !== undefined ? acwr(nowP) : undefined;
-const ratioZone = ratioNow !== undefined ? acwrZone(ratioNow) : undefined;
-const ramp = rampRate(todayPoints);
-const mono = monotonyStrain(todayPoints);
 const acwrPoints = visible.map((p) => (p.formPct !== undefined ? acwr(p) : undefined));
 const acwrSpec: ChartSpec = {
   type: 'line',
@@ -194,20 +173,6 @@ function vs(current: number, previous: number): string {
   const sign = pc >= 0 ? '+' : '−';
   return ` (${sign}${Math.abs(Math.round(pc))} %)`;
 }
-function rampText(r: number): string {
-  if (r > RAMP_ALERT) return `Sube demasiado rápido (> ${RAMP_ALERT})`;
-  if (r > RAMP_WATCH) return `Vigilar (> ${RAMP_WATCH})`;
-  return r < 0 ? 'Bajando' : 'Subida sostenible';
-}
-/** Indicadores secundarios que piden atención: se muestran fuera del plegable, en texto. */
-const loadWarnings = [
-  ratioZone && (ratioZone.zone === 'elevated' || ratioZone.zone === 'risk')
-    ? `ratio agudo:crónico ${km(ratioNow!, 2)} (${ratioZone.label.toLowerCase()})`
-    : undefined,
-  ramp !== undefined && ramp > RAMP_WATCH ? `rampa +${km(ramp)} (${rampText(ramp).toLowerCase()})` : undefined,
-  mono && mono.monotony > MONOTONY_HIGH ? `monotonía ${km(mono.monotony, 2)} (poca variedad)` : undefined,
-  spike && change?.pct !== undefined ? `carga semanal +${Math.round(change.pct)} % (subida brusca)` : undefined,
-].filter((x): x is string => x !== undefined);
 const volumes = periodVolumes(all, today);
 const sumGroups = (m: Map<string, { sessions: number; timeS: number }>) =>
   [...m.values()].reduce((a, v) => ({ sessions: a.sessions + v.sessions, timeS: a.timeS + v.timeS }), {
@@ -219,7 +184,7 @@ const weekAllPrev = sumGroups(volumes[0].previous);
 
 const pmcCats = visible.map((p) => shortDate(p.date));
 const pmcTable = {
-  headers: ['Día', 'Forma física', 'Fatiga', 'Forma'],
+  headers: ['Día', 'Forma física', 'Fatiga', 'Frescura'],
   rows: visible.map((p) => [
     shortDate(p.date),
     int(p.fitness),
@@ -244,7 +209,7 @@ const formSpec: ChartSpec = {
   categories: pmcCats,
   band: { name: 'Zona productiva (−10 a −30 %)', data: visible.map(() => [-30, -10]) },
   series: [
-    { name: 'Forma', data: visible.map((p) => (p.formPct === undefined ? null : Math.round(p.formPct))), color: 3 },
+    { name: 'Frescura', data: visible.map((p) => (p.formPct === undefined ? null : Math.round(p.formPct))), color: 3 },
   ],
   format: 'pct',
   height: 200,
@@ -550,13 +515,6 @@ function gapTextFor(gap: number | undefined): string {
 const gapText = gapTextFor(gap10k);
 const weeklyKm8 = kmWeekly.slice(-9, -1).reduce((s, w) => s + w.km, 0) / Math.min(8, Math.max(1, kmWeekly.length - 1));
 
-/** El estado del desacoplamiento en palabra (además del color): < 5 % buena base, < 10 % vigilar, si no, alto. */
-const decouplingWord = (pct: number) => {
-  if (pct < 5) return 'buena base';
-  if (pct < 10) return 'vigilar';
-  return 'alto';
-};
-
 // ---------- ¿Estás mejorando? (cuatro señales frente a hace 6 semanas o a tu histórico) ----------
 const vo2Now = vo2At(vo2TrendAll, today);
 const vo2Before = vo2At(vo2TrendAll, sixWeeksAgo);
@@ -596,7 +554,7 @@ if (refHr && efRecent) {
 }
 if (vo2Now !== undefined) {
   progressItems.push({
-    label: 'VO2máx estimado',
+    label: 'VO2máx estimado por carrera',
     value: km(vo2Now),
     change: vo2Change === undefined ? 'sin estimación de hace 6 semanas' : `${signed(vo2Change)} en 6 semanas`,
     dir: trendDir(vo2Change, PROGRESS_THRESHOLDS.vo2),
@@ -605,7 +563,7 @@ if (vo2Now !== undefined) {
 }
 if (yearRecords.total) {
   progressItems.push({
-    label: 'Marcas de este año',
+    label: 'Marcas de los últimos 12 meses',
     value: `${yearRecords.count} de ${yearRecords.total}`,
     change: yearRecords.count ? 'igualan o mejoran tu histórico' : 'ninguna supera aún tu histórico',
     dir: yearRecords.count ? 'better' : 'same',
@@ -629,31 +587,37 @@ const DIR_TEXT: Record<ProgressDir, { arrow: string; word: string; cls: string }
 };
 
 const sectionTitle = 'type-section';
-// Mismo código de color que la tarjeta "Hoy" de Salud: verde bien, ámbar atención, rojo mal
-const ZONE_TONE: Record<FormZone, string> = {
-  fresh: 'border-l-green-500',
-  neutral: 'border-l-green-500',
-  optimal: 'border-l-green-500',
-  transition: 'border-l-amber-400',
-  risk: 'border-l-red-500',
-};
 ---
 
 <Base title="Rendimiento">
   <h1 class:list={['type-display', client && !error ? 'mb-2' : 'mb-6']}>Rendimiento</h1>
-  {/* El periodo no va junto al título: solo cambia Eficiencia, Carga y Carrera, así que cada una lleva el suyo */}
+  {/* Un solo periodo para la página: cambia las gráficas de Eficiencia, Carga y Carrera, que lo recuerdan junto a su
+      título con un enlace aquí; lo de hoy y las marcas no dependen de él */}
   {client && !error && (
-    <PageIndex
-      class="mb-4"
-      items={[
-        { href: '#estado', label: 'Estado' },
-        { href: '#eficiencia', label: 'Eficiencia' },
-        { href: '#constancia', label: 'Constancia' },
-        { href: '#carga', label: 'Carga' },
-        { href: '#volumen', label: 'Volumen' },
-        { href: '#carrera', label: 'Carrera' },
-      ]}
-    />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+      <PageIndex
+        items={[
+          { href: '#progreso', label: '¿Mejorando?' },
+          { href: '#eficiencia', label: 'Eficiencia' },
+          { href: '#constancia', label: 'Constancia' },
+          { href: '#carga', label: 'Carga' },
+          { href: '#carrera', label: 'Carrera' },
+        ]}
+      />
+      <div id="periodo" class="flex scroll-mt-4 flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="text-sm text-muted-foreground" id="periodo-titulo">
+          Periodo de las gráficas
+        </span>
+        <RangeSelector
+          options={WEEK_OPTIONS}
+          current={weeks}
+          param="semanas"
+          label="Periodo de las gráficas"
+          anchor="periodo"
+          size="sm"
+        />
+      </div>
+    </div>
   )}
 
   {!client ? (
@@ -662,152 +626,8 @@ const ZONE_TONE: Record<FormZone, string> = {
     <ErrorState error={error} />
   ) : (
     <div class="space-y-8">
-      {/* ---------- Estado de forma ---------- */}
-      {nowP && !zone && (
-        <section class:list={[card, 'border-l-4 border-l-muted-foreground p-5']} aria-labelledby="estado">
-          <h2 id="estado" class={sectionTitle}>
-            Estado de forma · hoy
-          </h2>
-          <p class="type-title mt-2">Calibrando</p>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Hacen falta {FITNESS_DAYS} días de historial de actividades para estimar tu forma física y tu forma.
-            Mientras tanto se muestran la carga y la fatiga.
-          </p>
-        </section>
-      )}
-      {nowP && zone && (
-        <section class:list={[card, 'border-l-4 p-5', ZONE_TONE[zone.zone]]} aria-labelledby="estado">
-          <div class="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
-            <div>
-              <h2 id="estado" class={sectionTitle}>
-                Estado de forma · hoy
-              </h2>
-              <p class="type-title mt-2">{zone.label}</p>
-              <p class="mt-1 text-sm text-muted-foreground">{zone.text}</p>
-              <RelatedLink href="/salud#recuperacion" class="mt-1">
-                Cómo has recuperado (VFC, FC en reposo y sueño), en Salud
-              </RelatedLink>
-              <Collapsible summary="Cómo se calcula" class="mt-3">
-                <p class="text-xs text-muted-foreground">
-                  Forma = forma física (carga media de {FITNESS_DAYS} días) − fatiga (de {FATIGUE_DAYS} días), en % de
-                  tu forma física. La forma física es carga (TRIMP de Banister), no una nota: sirve para compararte
-                  contigo mismo, no con otros ni con el VO2máx. Las zonas son orientativas, no umbrales validados.
-                </p>
-              </Collapsible>
-            </div>
-            <div>
-              <dl class="grid grid-cols-3 gap-x-6 gap-y-4">
-                <div>
-                  <dt class="type-label">Forma</dt>
-                  <dd class="type-kpi">
-                    {nowP.formPct! > 0 ? '+' : ''}
-                    {Math.round(nowP.formPct!)} %
-                  </dd>
-                </div>
-                <div>
-                  <dt class="type-label">Forma física (carga)</dt>
-                  <dd class="type-kpi">{int(nowP.fitness)}</dd>
-                  {fitnessChange !== undefined && (
-                    <dd class="text-xs tabular-nums text-muted-foreground">
-                      {fitnessChange >= 0 ? '↑ +' : '↓ −'}
-                      {km(Math.abs(fitnessChange))} en 7 días
-                    </dd>
-                  )}
-                </div>
-                <div>
-                  <dt class="type-label">Fatiga</dt>
-                  <dd class="type-kpi">{int(nowP.fatigue)}</dd>
-                </div>
-              </dl>
-              {loadWarnings.length > 0 && (
-                <p class="mt-4 text-sm font-medium text-amber-300">Pide atención: {loadWarnings.join(' · ')}.</p>
-              )}
-              <Collapsible summary="Más indicadores de carga" class="mt-4">
-                <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
-                  {ratioNow !== undefined && (
-                    <div>
-                      <dt class="type-label">Ratio agudo:crónico</dt>
-                      <dd class="type-value">{km(ratioNow, 2)}</dd>
-                      <dd
-                        class:list={[
-                          'text-xs',
-                          ratioZone!.zone === 'optimal' ? 'text-muted-foreground' : 'font-medium text-amber-300',
-                        ]}
-                      >
-                        {ratioZone!.label}
-                      </dd>
-                    </div>
-                  )}
-                  {ramp !== undefined && (
-                    <div>
-                      <dt class="type-label">Rampa (forma física, 7 días)</dt>
-                      <dd class="type-value">
-                        {ramp >= 0 ? '+' : '−'}
-                        {km(Math.abs(ramp))}
-                      </dd>
-                      <dd
-                        class:list={[
-                          'text-xs',
-                          ramp > RAMP_ALERT ? 'font-medium text-red-400' : 'text-muted-foreground',
-                        ]}
-                      >
-                        {rampText(ramp)}
-                      </dd>
-                    </div>
-                  )}
-                  {mono && (
-                    <div>
-                      <dt class="type-label">Monotonía · strain (7 días)</dt>
-                      <dd class="type-value">
-                        {km(mono.monotony, 2)} · {int(mono.strain)}
-                      </dd>
-                      <dd
-                        class:list={[
-                          'text-xs',
-                          mono.monotony > MONOTONY_HIGH ? 'font-medium text-amber-300' : 'text-muted-foreground',
-                        ]}
-                      >
-                        {mono.monotony > MONOTONY_HIGH
-                          ? 'Poca variedad entre días duros y suaves'
-                          : 'Buena variedad de carga'}
-                      </dd>
-                    </div>
-                  )}
-                  {change && (
-                    <div class="col-span-2">
-                      <dt class="type-label">Carga de la semana pasada</dt>
-                      <dd class="text-sm">
-                        <span class="font-semibold tabular-nums">{int(change.last.total)}</span>
-                        {change.pct !== undefined && (
-                          <span
-                            class:list={[
-                              'ml-1 tabular-nums',
-                              spike ? 'font-medium text-red-400' : 'text-muted-foreground',
-                            ]}
-                          >
-                            ({change.pct >= 0 ? '+' : '−'}
-                            {Math.abs(Math.round(change.pct))} % vs media de 4 semanas{spike ? ' · subida brusca' : ''})
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt class="type-label">Días de fuerza</dt>
-                    <dd class="text-sm">
-                      <span class="font-semibold tabular-nums">{km(strength4)}</span>{' '}
-                      <span class="text-muted-foreground">/ semana (4 sem)</span>
-                    </dd>
-                  </div>
-                </dl>
-              </Collapsible>
-            </div>
-          </div>
-        </section>
-      )}
-
       {/* ---------- ¿Estás mejorando? ----------
-          Sin borde de estado: el único veredicto con color de la página es Estado de forma; este lo dice en texto */}
+          Sin borde de estado: el veredicto se dice en texto (el estado de forma de hoy, con color, está en Salud) */}
       {progressItems.length > 0 && (
         <section class:list={[card, 'p-5']} aria-labelledby="progreso">
           <h2 id="progreso" class={sectionTitle}>
@@ -846,16 +666,15 @@ const ZONE_TONE: Record<FormZone, string> = {
             <h2 id="eficiencia" class={sectionTitle}>
               Eficiencia y progreso
             </h2>
-            <RangeSelector
-              options={WEEK_OPTIONS}
-              current={weeks}
-              param="semanas"
-              label="Periodo de las gráficas"
-              anchor="eficiencia"
-              size="sm"
-            />
+            <a
+              href="#periodo"
+              class="text-xs text-muted-foreground underline decoration-foreground/20 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:py-2.5"
+              data-no-loading
+            >
+              Periodo: {periodLabel} · cambiar
+            </a>
           </div>
-          <p class="mt-1 text-sm text-muted-foreground">
+          <p class="mt-1 max-w-[80ch] text-sm text-muted-foreground">
             ¿Corres más rápido con el mismo esfuerzo? Solo se comparan rodajes suaves de asfalto o cinta (30–120 min,
             poco desnivel), para que series y trail no mezclen la tendencia.
           </p>
@@ -947,36 +766,22 @@ const ZONE_TONE: Record<FormZone, string> = {
               </p>
             </Collapsible>
             {decouplings.length ? (
-              <table class="mt-3 w-full text-sm">
-                <caption class="sr-only">Desacoplamiento de las últimas tiradas largas</caption>
-                <tbody class="tabular-nums">
-                  {decouplings.map(({ run, d }) => (
-                    <tr class="border-t border-border">
-                      <td class="py-2 pr-3 whitespace-nowrap text-muted-foreground">{shortDate(run.date)}</td>
-                      <td class="py-2 pr-3">
-                        <a
-                          href={`/actividades/${run.id}`}
-                          class="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                        >
-                          {run.name}
-                        </a>
-                        <span class="block text-xs text-muted-foreground">
-                          {km(run.distanceKm)} km · {duration(run.movingS)}
-                        </span>
-                      </td>
-                      <td
-                        class:list={[
-                          'py-2 text-right font-semibold whitespace-nowrap',
-                          d.pct < 5 ? 'text-green-400' : d.pct < 10 ? 'text-amber-300' : 'text-red-400',
-                        ]}
-                      >
-                        {d.pct >= 0 ? '' : '−'}
-                        {km(Math.abs(d.pct))} %<span class="block text-xs font-normal">{decouplingWord(d.pct)}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <>
+                {/* Las 4 más recientes a la vista; el resto, plegado */}
+                <DecouplingTable
+                  class="mt-3"
+                  rows={decouplings.slice(0, 4)}
+                  caption="Desacoplamiento de las últimas tiradas largas"
+                />
+                {decouplings.length > 4 && (
+                  <Collapsible summary={`Ver las ${decouplings.length - 4} anteriores`} class="mt-1">
+                    <DecouplingTable
+                      rows={decouplings.slice(4)}
+                      caption="Desacoplamiento de las tiradas largas anteriores"
+                    />
+                  </Collapsible>
+                )}
+              </>
             ) : (
               <p class="py-6 text-center text-sm text-muted-foreground">
                 Sin tiradas de 60 minutos o más en el historial cargado.
@@ -1053,7 +858,7 @@ const ZONE_TONE: Record<FormZone, string> = {
           <ChartCard
             id="vo2"
             title="VO2máx"
-            subtitle="El de Garmin con su margen, y el estimado en cada carrera con el ritmo y la FC: fíjate en la media. Las carreras muy alejadas quedan fuera de la escala (están en «Ver datos»)."
+            subtitle="El de Garmin con su margen y el estimado por carrera (ritmo y FC), el que usa «¿Estás mejorando?»: fíjate en su media. Las carreras muy alejadas quedan fuera de la escala (en «Ver datos»)."
             how="Garmin: el valor del reloj, con un margen de ±5 %. Estimado: coste de oxígeno del ritmo (Daniels) dividido por la fracción de VO2máx que corresponde a la FC (Swain), solo en carreras de asfalto o cinta de 20 a 150 min, con poco desnivel y FC entre el 65 y el 95 % de la máxima; es ruidoso, por eso se mira su media de 28 días. Es el marcador de salud con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad."
             spec={vo2Spec}
             table={{
@@ -1093,7 +898,7 @@ const ZONE_TONE: Record<FormZone, string> = {
       {/* ---------- Constancia ---------- */}
       <section class="space-y-4" aria-labelledby="constancia">
         <h2 id="constancia" class={sectionTitle}>
-          Constancia · todo el historial
+          Constancia y volumen
         </h2>
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
           <div class:list={[card, 'p-4']}>
@@ -1140,6 +945,108 @@ const ZONE_TONE: Record<FormZone, string> = {
             No se ha podido cargar el historial completo: las rachas y el Eddington cubren solo el periodo cargado.
           </p>
         )}
+        {/* Volumen de todos los deportes: una línea y el detalle plegado (antes, su propia sección) */}
+        <div class="space-y-2">
+          <h3 id="volumen" class="type-card">
+            Volumen · semana y mes en curso
+          </h3>
+          <p class="max-w-[80ch] text-sm text-muted-foreground">
+            Todos los deportes. Esta semana llevas{' '}
+            <span class="font-semibold text-foreground tabular-nums">
+              {int(weekAll.sessions)} {weekAll.sessions === 1 ? 'sesión' : 'sesiones'} y {hoursMinutes(weekAll.timeS)}
+            </span>{' '}
+            ({int(weekAllPrev.sessions)} y {hoursMinutes(weekAllPrev.timeS)} la semana pasada a estas alturas).
+          </p>
+          <RelatedLink href="/comparador">Tu volumen frente a otros años, en el Comparador</RelatedLink>
+          <Collapsible summary="Ver por deporte (semana y mes en curso)">
+            <div class="grid gap-6 lg:grid-cols-2">
+              {volumes.map((period) => {
+                const groups = SPORT_GROUPS.filter((g) => period.current.has(g.group) || period.previous.has(g.group));
+                const captionId = `volumen-${period.label.toLowerCase()}`;
+                return (
+                  <section class:list={[card, 'min-w-0 p-4']} aria-labelledby={captionId}>
+                    <h4 id={captionId} class="type-card">
+                      {period.label} en curso
+                    </h4>
+                    <p class="text-sm text-muted-foreground">
+                      Desde el {shortDate(period.from)} frente al mismo tramo anterior ({shortDate(period.prevFrom)}–
+                      {shortDate(period.prevTo)})
+                    </p>
+                    {groups.length === 0 ? (
+                      <p class="mt-3 text-sm">Sin actividades.</p>
+                    ) : (
+                      <div class="mt-3 overflow-x-auto">
+                        <table class="w-full text-sm">
+                          <caption class="sr-only">
+                            Volumen por deporte · {period.label.toLowerCase()} en curso frente al mismo tramo anterior
+                          </caption>
+                          <thead class="border-b border-border text-xs text-muted-foreground">
+                            <tr>
+                              <th scope="col" class="py-1 pr-3 text-left font-medium">
+                                Deporte
+                              </th>
+                              <th scope="col" class="hidden py-1 pr-3 text-right font-medium sm:table-cell">
+                                Sesiones
+                              </th>
+                              <th scope="col" class="py-1 pr-3 text-right font-medium">
+                                Km
+                              </th>
+                              <th scope="col" class="py-1 pr-3 text-right font-medium">
+                                Tiempo
+                              </th>
+                              <th scope="col" class="hidden py-1 text-right font-medium sm:table-cell">
+                                Desnivel&nbsp;+
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody class="tabular-nums">
+                            {groups.map(({ group, label }) => {
+                              const c = period.current.get(group) ?? { sessions: 0, km: 0, timeS: 0, elevationM: 0 };
+                              const prevV = period.previous.get(group) ?? {
+                                sessions: 0,
+                                km: 0,
+                                timeS: 0,
+                                elevationM: 0,
+                              };
+                              return (
+                                <tr class="border-t border-border">
+                                  <th scope="row" class="py-2 pr-3 text-left font-medium">
+                                    {label}
+                                  </th>
+                                  <td class="hidden py-2 pr-3 text-right whitespace-nowrap sm:table-cell">
+                                    {c.sessions}
+                                    <span class="block text-xs text-muted-foreground sm:inline">
+                                      {vs(c.sessions, prevV.sessions)}
+                                    </span>
+                                  </td>
+                                  <td class="py-2 pr-3 text-right whitespace-nowrap">
+                                    {c.km > 0 ? km(c.km) : '—'}
+                                    <span class="block text-xs text-muted-foreground sm:inline">
+                                      {c.km > 0 ? vs(c.km, prevV.km) : ''}
+                                    </span>
+                                  </td>
+                                  <td class="py-2 pr-3 text-right whitespace-nowrap">
+                                    {hoursMinutes(c.timeS)}
+                                    <span class="block text-xs text-muted-foreground sm:inline">
+                                      {vs(c.timeS, prevV.timeS)}
+                                    </span>
+                                  </td>
+                                  <td class="hidden py-2 text-right whitespace-nowrap sm:table-cell">
+                                    {c.elevationM > 0 ? `${int(c.elevationM)} m` : '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </Collapsible>
+        </div>
       </section>
 
       {/* ---------- Carga ---------- */}
@@ -1148,14 +1055,13 @@ const ZONE_TONE: Record<FormZone, string> = {
           <h2 id="carga" class={sectionTitle}>
             Carga de entrenamiento
           </h2>
-          <RangeSelector
-            options={WEEK_OPTIONS}
-            current={weeks}
-            param="semanas"
-            label="Periodo de las gráficas"
-            anchor="seccion-carga"
-            size="sm"
-          />
+          <a
+            href="#periodo"
+            class="text-xs text-muted-foreground underline decoration-foreground/20 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:py-2.5"
+            data-no-loading
+          >
+            Periodo: {periodLabel} · cambiar
+          </a>
           <RangeSelector
             options={LOAD_SCOPES.map((o) => ({ value: o.scope, label: o.label }))}
             current={scope}
@@ -1167,16 +1073,19 @@ const ZONE_TONE: Record<FormZone, string> = {
         </div>
         <section class:list={[card, 'min-w-0 p-4']}>
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 class="type-card">Forma física, fatiga y forma</h3>
+            <h3 class="type-card">Forma física, fatiga y frescura</h3>
             <p class="text-xs text-muted-foreground">
               TRIMP de Banister por sesión · FC reposo {hr.restingHr}, máx. {hr.maxHr}
               {hrRef ? ' (zonas de Garmin)' : ' (estimadas)'}
             </p>
           </div>
           <p class="mt-1 max-w-[80ch] text-sm text-muted-foreground">
-            La forma física sube despacio con la carga constante; la fatiga reacciona rápido. Si la forma cae por debajo
-            de −30 %, la fatiga va por delante.
+            La forma física sube despacio con la carga constante; la fatiga reacciona rápido. Si la frescura cae por
+            debajo de −30 %, la fatiga va por delante.
           </p>
+          <RelatedLink href="/salud#forma" class="mt-1">
+            Tu estado de forma de hoy y sus indicadores (ratio, rampa, monotonía), en Salud
+          </RelatedLink>
           <figure
             class="mt-3 w-full min-w-0"
             data-chart={JSON.stringify(fitnessSpec)}
@@ -1185,16 +1094,16 @@ const ZONE_TONE: Record<FormZone, string> = {
           />
           {hasForm && (
             <>
-              <p class="mt-2 text-sm text-muted-foreground">Forma (% de la forma física)</p>
+              <p class="mt-2 text-sm text-muted-foreground">Frescura (% de la forma física)</p>
               <figure
                 class="w-full min-w-0"
                 data-chart={JSON.stringify(formSpec)}
-                aria-label="Forma"
+                aria-label="Frescura"
                 style="min-height:170px"
               />
             </>
           )}
-          <DataTable title="Forma física, fatiga y forma" table={pmcTable} />
+          <DataTable title="Forma física, fatiga y frescura" table={pmcTable} />
           <details class="mt-1 text-sm">
             <summary class="cursor-pointer select-none text-muted-foreground hover:text-foreground pointer-coarse:py-2.5">
               Cómo leer las zonas
@@ -1251,120 +1160,19 @@ const ZONE_TONE: Record<FormZone, string> = {
         </div>
       </section>
 
-      {/* ---------- Volumen por deporte ---------- */}
-      <section class="space-y-4" aria-labelledby="volumen">
-        <h2 id="volumen" class={sectionTitle}>
-          Volumen · semana y mes en curso
-        </h2>
-        <p class="max-w-[80ch] text-sm text-muted-foreground">
-          Todos los deportes. Esta semana llevas{' '}
-          <span class="font-semibold text-foreground tabular-nums">
-            {int(weekAll.sessions)} {weekAll.sessions === 1 ? 'sesión' : 'sesiones'} y {hoursMinutes(weekAll.timeS)}
-          </span>{' '}
-          ({int(weekAllPrev.sessions)} y {hoursMinutes(weekAllPrev.timeS)} la semana pasada a estas alturas).
-        </p>
-        <RelatedLink href="/comparador" class="-mt-2">
-          Tu volumen frente a otros años, en el Comparador
-        </RelatedLink>
-        <Collapsible summary="Ver por deporte (semana y mes en curso)">
-          <div class="grid gap-6 lg:grid-cols-2">
-            {volumes.map((period) => {
-              const groups = SPORT_GROUPS.filter((g) => period.current.has(g.group) || period.previous.has(g.group));
-              const captionId = `volumen-${period.label.toLowerCase()}`;
-              return (
-                <section class:list={[card, 'min-w-0 p-4']} aria-labelledby={captionId}>
-                  <h3 id={captionId} class="type-card">
-                    {period.label} en curso
-                  </h3>
-                  <p class="text-sm text-muted-foreground">
-                    Desde el {shortDate(period.from)} frente al mismo tramo anterior ({shortDate(period.prevFrom)}–
-                    {shortDate(period.prevTo)})
-                  </p>
-                  {groups.length === 0 ? (
-                    <p class="mt-3 text-sm">Sin actividades.</p>
-                  ) : (
-                    <div class="mt-3 overflow-x-auto">
-                      <table class="w-full text-sm">
-                        <caption class="sr-only">
-                          Volumen por deporte · {period.label.toLowerCase()} en curso frente al mismo tramo anterior
-                        </caption>
-                        <thead class="border-b border-border text-xs text-muted-foreground">
-                          <tr>
-                            <th scope="col" class="py-1 pr-3 text-left font-medium">
-                              Deporte
-                            </th>
-                            <th scope="col" class="hidden py-1 pr-3 text-right font-medium sm:table-cell">
-                              Sesiones
-                            </th>
-                            <th scope="col" class="py-1 pr-3 text-right font-medium">
-                              Km
-                            </th>
-                            <th scope="col" class="py-1 pr-3 text-right font-medium">
-                              Tiempo
-                            </th>
-                            <th scope="col" class="hidden py-1 text-right font-medium sm:table-cell">
-                              Desnivel&nbsp;+
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody class="tabular-nums">
-                          {groups.map(({ group, label }) => {
-                            const c = period.current.get(group) ?? { sessions: 0, km: 0, timeS: 0, elevationM: 0 };
-                            const prevV = period.previous.get(group) ?? { sessions: 0, km: 0, timeS: 0, elevationM: 0 };
-                            return (
-                              <tr class="border-t border-border">
-                                <th scope="row" class="py-2 pr-3 text-left font-medium">
-                                  {label}
-                                </th>
-                                <td class="hidden py-2 pr-3 text-right whitespace-nowrap sm:table-cell">
-                                  {c.sessions}
-                                  <span class="block text-xs text-muted-foreground sm:inline">
-                                    {vs(c.sessions, prevV.sessions)}
-                                  </span>
-                                </td>
-                                <td class="py-2 pr-3 text-right whitespace-nowrap">
-                                  {c.km > 0 ? km(c.km) : '—'}
-                                  <span class="block text-xs text-muted-foreground sm:inline">
-                                    {c.km > 0 ? vs(c.km, prevV.km) : ''}
-                                  </span>
-                                </td>
-                                <td class="py-2 pr-3 text-right whitespace-nowrap">
-                                  {hoursMinutes(c.timeS)}
-                                  <span class="block text-xs text-muted-foreground sm:inline">
-                                    {vs(c.timeS, prevV.timeS)}
-                                  </span>
-                                </td>
-                                <td class="hidden py-2 text-right whitespace-nowrap sm:table-cell">
-                                  {c.elevationM > 0 ? `${int(c.elevationM)} m` : '—'}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-          </div>
-        </Collapsible>
-      </section>
-
       {/* ---------- Carrera ---------- */}
       <section class="space-y-4" aria-labelledby="carrera">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="carrera" class={sectionTitle}>
             Carrera
           </h2>
-          <RangeSelector
-            options={WEEK_OPTIONS}
-            current={weeks}
-            param="semanas"
-            label="Periodo de las gráficas"
-            anchor="carrera"
-            size="sm"
-          />
+          <a
+            href="#periodo"
+            class="text-xs text-muted-foreground underline decoration-foreground/20 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:py-2.5"
+            data-no-loading
+          >
+            Periodo: {periodLabel} · cambiar
+          </a>
         </div>
         <div class="grid gap-6 lg:grid-cols-[1fr_2fr]">
           <div class:list={[card, 'space-y-5 p-4']}>
@@ -1470,7 +1278,10 @@ const ZONE_TONE: Record<FormZone, string> = {
                         )}
                       </td>
                       <td class="py-2 pr-3 text-right whitespace-nowrap">
-                        {best ? (
+                        {/* Si la de 12 meses es la histórica, no se repite: «la misma» y el chip Récord */}
+                        {best && period && period.timeS <= best.timeS ? (
+                          <span class="text-xs text-muted-foreground">La misma</span>
+                        ) : best ? (
                           <>
                             <span class="font-semibold">{duration(best.timeS)}</span>
                             <span class="block text-xs text-muted-foreground">

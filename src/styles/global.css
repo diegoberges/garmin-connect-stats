@@ -202,12 +202,13 @@ body::before {
   transform-origin: bottom;
   mask-image: linear-gradient(to top, black, transparent);
 }
-/* Líneas de barrido de monitor CRT */
+/* Líneas de barrido de monitor CRT: detrás del contenido (como la rejilla), solo sobre el fondo de la página.
+   Encima rayaban las gráficas y bajaban el contraste del texto gris pequeño de las tarjetas. */
 body::after {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: -1;
   pointer-events: none;
   background: repeating-linear-gradient(to bottom, oklch(0 0 0 / 12%) 0 1px, transparent 1px 3px);
 }

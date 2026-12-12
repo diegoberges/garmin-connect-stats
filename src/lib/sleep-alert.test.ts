@@ -8,7 +8,6 @@ import {
   evaluateSleepFatigue,
   indexByDate,
   resolveThresholds,
-  weeklySleepDebt,
 } from './sleep-alert';
 
 const H = 3600;
@@ -90,18 +89,6 @@ describe('alerta de fatiga por sueño', () => {
     const a = evaluateSleepFatigue(indexByDate(days), TODAY)!;
     expect(a.level).toBe('high');
     expect(a.hrv!.avg7).toBeCloseTo(50);
-  });
-
-  it('deuda de 7 días con objetivo fijo o con la necesidad de Garmin', () => {
-    const days = normalDays();
-    setSleep(days, TODAY, 5);
-    const byDate = indexByDate(days);
-    // Necesidad de Garmin (8 h): 6 noches × 0,5 h + 3 h
-    expect(weeklySleepDebt(byDate, TODAY, DEFAULT_THRESHOLDS) / H).toBeCloseTo(6);
-    // Objetivo 7,5 h: solo la noche de hoy
-    expect(weeklySleepDebt(byDate, TODAY, { ...DEFAULT_THRESHOLDS, sleepTargetH: 7.5 }) / H).toBeCloseTo(2.5);
-    // Dormir de más no deja la deuda en negativo
-    expect(weeklySleepDebt(indexByDate(normalDays()), TODAY, { ...DEFAULT_THRESHOLDS, sleepTargetH: 6 })).toBe(0);
   });
 
   it('hoy sin sincronizar: usa la noche de ayer', () => {

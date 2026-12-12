@@ -1,0 +1,161 @@
+---
+/**
+ * «Estado de forma · hoy»: frescura (forma física − fatiga, en % de la forma física), forma física y fatiga,
+ * con los indicadores de carga plegados y, si alguno pide atención, dicho fuera en texto. Vive en Salud,
+ * junto a Hoy; los datos salen de `formStatus` (lib/form-status.ts).
+ */
+import Collapsible from './Collapsible.astro';
+import RelatedLink from './RelatedLink.astro';
+import { FATIGUE_DAYS, FITNESS_DAYS, type FormZone, MONOTONY_HIGH, RAMP_ALERT } from '../lib/load';
+import { type FormStatus, rampText } from '../lib/form-status';
+import { int, km } from '../lib/format';
+import { card } from '../lib/ui';
+
+interface Props {
+  status: FormStatus;
+}
+const { status } = Astro.props;
+const { now, zone, ratio, ratioZone, ramp, mono, weekly, spike, warnings } = status;
+
+// Mismo código de color que la tarjeta "Hoy": verde bien, ámbar atención, rojo mal
+const ZONE_TONE: Record<FormZone, string> = {
+  fresh: 'border-l-green-500',
+  neutral: 'border-l-green-500',
+  optimal: 'border-l-green-500',
+  transition: 'border-l-amber-400',
+  risk: 'border-l-red-500',
+};
+const signedInt = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(Math.round(x))}`;
+---
+
+{now && !zone && (
+  <section class:list={[card, 'border-l-4 border-l-muted-foreground p-5']} aria-labelledby="forma">
+    <h2 id="forma" class="type-section">
+      Estado de forma · hoy
+    </h2>
+    <p class="type-title mt-2">Calibrando</p>
+    <p class="mt-1 max-w-[80ch] text-sm text-muted-foreground">
+      Hacen falta {FITNESS_DAYS} días de historial de actividades para estimar tu forma física y tu frescura.
+    </p>
+  </section>
+)}
+{now && zone && (
+  <section class:list={[card, 'border-l-4 p-5', ZONE_TONE[zone.zone]]} aria-labelledby="forma">
+    <div class="grid gap-6 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
+      <div>
+        <h2 id="forma" class="type-section">
+          Estado de forma · hoy
+        </h2>
+        <p class="type-title mt-2">{zone.label}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{zone.text}</p>
+        <RelatedLink href="/rendimiento#carga" class="mt-1">
+          Tu carga en el tiempo, en Rendimiento
+        </RelatedLink>
+        <Collapsible summary="Cómo se calcula" class="mt-3">
+          <p class="text-xs text-muted-foreground">
+            Frescura = forma física (carga media de {FITNESS_DAYS} días) − fatiga (de {FATIGUE_DAYS} días), en % de tu
+            forma física. La forma física es carga (TRIMP de Banister), no una nota: sirve para compararte contigo
+            mismo, no con otros ni con el VO2máx. Con todas tus actividades del último año. Las zonas son orientativas,
+            no umbrales validados.
+          </p>
+        </Collapsible>
+      </div>
+      <div>
+        <dl class="grid grid-cols-3 gap-x-6 gap-y-4">
+          <div>
+            <dt class="type-label">Frescura</dt>
+            <dd class="type-kpi whitespace-nowrap">{signedInt(now.formPct!)} %</dd>
+          </div>
+          <div>
+            <dt class="type-label">Forma física</dt>
+            <dd class="type-kpi">{int(now.fitness)}</dd>
+            {status.fitnessChange7 !== undefined && (
+              <dd class="text-xs tabular-nums text-muted-foreground">
+                {status.fitnessChange7 >= 0 ? '↑ +' : '↓ −'}
+                {km(Math.abs(status.fitnessChange7))} en 7 días
+              </dd>
+            )}
+          </div>
+          <div>
+            <dt class="type-label">Fatiga</dt>
+            <dd class="type-kpi">{int(now.fatigue)}</dd>
+          </div>
+        </dl>
+        {warnings.length > 0 && (
+          <p class="mt-4 text-sm font-medium text-amber-300">Pide atención: {warnings.join(' · ')}.</p>
+        )}
+        <Collapsible summary="Más indicadores de carga" class="mt-4">
+          <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+            {ratio !== undefined && ratioZone && (
+              <div>
+                <dt class="type-label">Ratio agudo:crónico</dt>
+                <dd class="type-value">{km(ratio, 2)}</dd>
+                <dd
+                  class:list={[
+                    'text-xs',
+                    ratioZone.zone === 'optimal' ? 'text-muted-foreground' : 'font-medium text-amber-300',
+                  ]}
+                >
+                  {ratioZone.label}
+                </dd>
+              </div>
+            )}
+            {ramp !== undefined && (
+              <div>
+                <dt class="type-label">Rampa (forma física, 7 días)</dt>
+                <dd class="type-value">
+                  {ramp >= 0 ? '+' : '−'}
+                  {km(Math.abs(ramp))}
+                </dd>
+                <dd class:list={['text-xs', ramp > RAMP_ALERT ? 'font-medium text-red-400' : 'text-muted-foreground']}>
+                  {rampText(ramp)}
+                </dd>
+              </div>
+            )}
+            {mono && (
+              <div>
+                <dt class="type-label">Monotonía · strain (7 días)</dt>
+                <dd class="type-value">
+                  {km(mono.monotony, 2)} · {int(mono.strain)}
+                </dd>
+                <dd
+                  class:list={[
+                    'text-xs',
+                    mono.monotony > MONOTONY_HIGH ? 'font-medium text-amber-300' : 'text-muted-foreground',
+                  ]}
+                >
+                  {mono.monotony > MONOTONY_HIGH
+                    ? 'Poca variedad entre días duros y suaves'
+                    : 'Buena variedad de carga'}
+                </dd>
+              </div>
+            )}
+            {weekly && (
+              <div class="col-span-2">
+                <dt class="type-label">Carga de la semana pasada</dt>
+                <dd class="text-sm">
+                  <span class="font-semibold tabular-nums">{int(weekly.last.total)}</span>
+                  {weekly.pct !== undefined && (
+                    <span
+                      class:list={['ml-1 tabular-nums', spike ? 'font-medium text-red-400' : 'text-muted-foreground']}
+                    >
+                      ({weekly.pct >= 0 ? '+' : '−'}
+                      {Math.abs(Math.round(weekly.pct))} % vs media de 4 semanas{spike ? ' · subida brusca' : ''})
+                    </span>
+                  )}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt class="type-label">Días de fuerza</dt>
+              <dd class="text-sm">
+                <span class="font-semibold tabular-nums">{km(status.strengthPerWeek)}</span>{' '}
+                <span class="text-muted-foreground">/ semana (4 sem)</span>
+              </dd>
+            </div>
+          </dl>
+        </Collapsible>
+      </div>
+    </div>
+  </section>
+)}

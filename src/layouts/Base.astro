@@ -19,6 +19,7 @@ interface Props {
 }
 const { title } = Astro.props;
 const path = Astro.url.pathname;
+const hasKey = Boolean(Astro.locals.settings.garminApiKey);
 
 interface NavItem {
   href: string;
@@ -36,7 +37,7 @@ const nav: NavItem[] = [
       { href: '/actividades', label: 'Actividades', description: 'Todas tus sesiones por tipo' },
       { href: '/competiciones', label: 'Competiciones', description: 'Las marcadas como competición en Garmin' },
       { href: '/comparador', label: 'Comparador', description: 'Compara tu volumen entre años' },
-      { href: '/calidad', label: 'Calidad de datos', description: 'Duplicadas, sin FC o con errores de GPS' },
+      { href: '/calidad', label: 'Calidad de datos', description: 'Duplicadas, con errores de GPS o FC imposible' },
     ],
   },
 ];
@@ -44,7 +45,7 @@ const isActive = (href: string) => path === href || path.startsWith(`${href}/`);
 const itemActive = (item: NavItem) =>
   item.children ? item.children.some((c) => isActive(c.href)) : isActive(item.href);
 const linkClass = (active: boolean) => [
-  'inline-flex min-h-10 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
+  'inline-flex min-h-10 items-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
   'sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-sm',
   active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
 ];
@@ -96,7 +97,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
   <body class="min-h-screen bg-background text-foreground antialiased">
     <a
       href="#contenido"
-      class="sr-only z-70 rounded-lg px-4 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+      class="sr-only z-70 px-4 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
       data-no-loading
     >
       Saltar al contenido
@@ -148,7 +149,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
           {dropdowns.map((item) => (
             <ul
               id={menuId(item)}
-              class="z-50 hidden w-64 border py-1 border-border bg-popover text-popover-foreground rounded-md shadow-md"
+              class="z-50 hidden w-64 border py-1 border-border bg-popover text-popover-foreground shadow-md"
             >
               {item.children!.map((c) => (
                 <li>
@@ -175,8 +176,22 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
         </nav>
       </div>
     </header>
-    <!-- Alerta de fatiga por sueño: isla de servidor, se carga aparte para no retrasar la página -->
-    <SleepAlertBanner server:defer />
+    <!-- Alerta de fatiga por sueño: isla de servidor, se carga aparte para no retrasar la página. Mientras llega,
+         una línea «Comprobando…» encima del hueco del título (absoluta: no empuja nada ni salta al irse). La región
+         viva anuncia la alerta cuando aparece. -->
+    <div class="relative" aria-live="polite">
+      <SleepAlertBanner server:defer>
+        {hasKey && (
+          <p
+            slot="fallback"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 top-0 mx-auto max-w-6xl px-4 pt-1 text-xs text-muted-foreground"
+          >
+            Comprobando la alerta de fatiga por sueño…
+          </p>
+        )}
+      </SleepAlertBanner>
+    </div>
 
     <main id="contenido" class="mx-auto max-w-6xl px-4 py-6">
       <slot />

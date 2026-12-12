@@ -181,3 +181,37 @@ describe('series solo de puntos', () => {
     expect(o.legend?.markers?.shape).toEqual(['circle', 'circle']);
   });
 });
+
+describe('estilo «cuaderno de laboratorio»', () => {
+  it('highlightLast: la historia en gris y la última categoría en su color; la leyenda, en su color', () => {
+    const spec: ChartSpec = {
+      type: 'bar',
+      categories: cats(4),
+      series: [{ name: 'Pasos', data: [1, 2, 3, 4], color: 1, highlightLast: true }],
+      format: 'int',
+    };
+    const o = buildOptions(spec, env);
+    const color = o.colors![0] as (x: { dataPointIndex: number }) => string;
+    expect(color({ dataPointIndex: 3 })).toBe('var(--viz-1)');
+    expect(color({ dataPointIndex: 2 })).toBe('var(--viz-muted)66');
+    expect(o.legend?.markers?.fillColors).toEqual(['var(--viz-1)']);
+  });
+
+  it('endLabel: el último valor escrito al final de la línea; nada sin el flag', () => {
+    const spec: ChartSpec = {
+      type: 'line',
+      categories: cats(3),
+      series: [
+        { name: 'Media', data: [50, 52, null], color: 1, endLabel: true },
+        { name: 'Cada noche', data: [48, 55, 51], faint: true },
+      ],
+      format: 'ms',
+    };
+    const points = buildOptions(spec, env).annotations?.points ?? [];
+    expect(points).toHaveLength(1);
+    expect(points[0].x).toBe('d1');
+    expect(points[0].y).toBe(52);
+    expect(points[0].label?.text).toBe(fmt('ms', 52));
+    expect(buildOptions({ ...spec, series: [spec.series[1]] }, env).annotations).toBeUndefined();
+  });
+});

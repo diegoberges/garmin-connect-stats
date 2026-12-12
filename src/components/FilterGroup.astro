@@ -2,16 +2,19 @@
 /**
  * Grupo de filtros por enlaces, el único patrón de selección de la app (periodo, carga, tipo de aviso,
  * años). Pestañas cuadradas sobre una pista gris; la opción activa va sobre el fondo de la página con
- * borde. Admite varias activas a la vez (años del comparador) y se parte en líneas si no cabe.
+ * borde. Se parte en líneas si no cabe. Con `multiple` (años del comparador) cada opción lleva una casilla
+ * marcada o vacía, para que se vea que se pueden elegir varias, y el lector de pantalla oye «elegido».
  */
 interface Props {
   items: { href: string; label: string; active: boolean }[];
   /** Nombre accesible del grupo. */
   label: string;
   size?: 'md' | 'sm';
+  /** Varias opciones a la vez: casillas en lugar de pestañas. */
+  multiple?: boolean;
   class?: string;
 }
-const { items, label, size = 'md', class: className } = Astro.props;
+const { items, label, size = 'md', multiple = false, class: className } = Astro.props;
 ---
 
 <nav
@@ -21,9 +24,9 @@ const { items, label, size = 'md', class: className } = Astro.props;
   {items.map((o) => (
     <a
       href={o.href}
-      aria-current={o.active ? 'true' : undefined}
+      aria-current={o.active && !multiple ? 'true' : undefined}
       class:list={[
-        'inline-flex items-center border font-medium whitespace-nowrap tabular-nums transition-colors',
+        'inline-flex items-center gap-1.5 border font-medium whitespace-nowrap tabular-nums transition-colors',
         'focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
         size === 'sm'
           ? 'min-h-7 px-2.5 text-xs pointer-coarse:min-h-10'
@@ -33,7 +36,14 @@ const { items, label, size = 'md', class: className } = Astro.props;
           : 'border-transparent text-foreground/70 hover:text-foreground',
       ]}
     >
+      {multiple && (
+        <svg class="h-3 w-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="11" height="11" fill="none" stroke="currentColor" />
+          {o.active && <path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" stroke-width="1.6" />}
+        </svg>
+      )}
       {o.label}
+      {multiple && o.active && <span class="sr-only">(elegido)</span>}
     </a>
   ))}
 </nav>
