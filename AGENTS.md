@@ -163,6 +163,7 @@ src/
     garmin/                   # todo lo que habla con Garmin
       index.ts                # clientFor(locals) y reexportaciones públicas del módulo
       auth.ts                 # API key → access token (24 h), caché por hash de key
+      token-cookie.ts         # token en cookie cifrada (gcs_token) y ensureToken para el middleware
       client.ts               # cliente openapi-fetch: auth, caché TTL, reintento 401, memo
       disk-mock.ts            # SOLO DEV: caché diaria en .data/mock/ para no agotar la API al refrescar
       schema.d.ts             # GENERADO desde la spec, no editar a mano
@@ -218,7 +219,13 @@ biome.json                    # formato y reglas de lint (incl. .astro completo)
 - **Autenticación**: `POST https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token`
   con `Authorization: ApiKey <key>` y **sin** cabecera `Accept` (con ella responde 406).
   Devuelve un token de unas 24 h y no hay refresh token, así que se vuelve a pedir.
-  Los tokens se guardan en memoria por hash de la key.
+  **Garmin limita las peticiones de token** (unas 100 por ventana; responde 429 con `retryInSeconds`), así que:
+  - el token se guarda en memoria por hash de la key y también en la cookie cifrada `gcs_token` (ligada a la key,
+    hasta que caduca; `token-cookie.ts`), para que sobreviva a instancias nuevas de Vercel, despliegues y reinicios;
+  - `middleware.ts` lo prepara antes de pintar la página (`ensureToken`): de la cookie o, si no vale, uno nuevo;
+  - las peticiones simultáneas de token se agrupan en una, y tras un 429 no se pide otro hasta que pasa la espera;
+  - en un 401 se descarta solo el token rechazado (si otra petición ya lo renovó, se usa el nuevo). Nunca fuerces
+    un token nuevo para cada petición.
 - **Datos**: base `https://personal.connectapi.garmin.com`, con `Authorization: Bearer <token>`.
 - **Los tipos salen de la spec OpenAPI** (`docs/garmin-personal-api.json` → `schema.d.ts`).
   No escribas a mano tipos de respuesta: usa `ApiJson<'/ruta'>` y `Loose<T>` de `types.ts`.
@@ -271,7 +278,8 @@ cada respuesta GET correcta (JSON y ZIP del FIT) en `.data/mock/<hash de la key>
 
 ## Seguridad y privacidad (obligatorio)
 
-- **La API key nunca se escribe en disco ni se registra en logs.** Vive solo en la cookie `gcs_settings`:
+- **La API key nunca se escribe en disco ni se registra en logs.** Vive solo en la cookie `gcs_settings` (y el
+  access token, en `gcs_token`, con el mismo cifrado):
   - cifrada con AES-256-GCM, `httpOnly`, `sameSite=strict`;
   - con la clave derivada de `APP_SECRET`.
 - **`APP_SECRET` es obligatorio en producción** (variable de entorno en Vercel). En dev, si falta,

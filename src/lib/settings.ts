@@ -50,20 +50,22 @@ function encryptionKey(): Buffer {
   return cachedKey;
 }
 
-function encrypt(data: UserSettings): string {
+/** Cifra cualquier valor JSON con AES-256-GCM (iv | tag | datos, en base64url). */
+export function seal(data: unknown): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
   const body = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
 }
 
-function decrypt(value: string): UserSettings | undefined {
+/** Descifra lo que cifró `seal`; undefined si está manipulado o cambió el secreto. */
+export function unseal<T>(value: string): T | undefined {
   try {
     const raw = Buffer.from(value, 'base64url');
     const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), raw.subarray(0, 12));
     decipher.setAuthTag(raw.subarray(12, 28));
     const json = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
-    return JSON.parse(json) as UserSettings;
+    return JSON.parse(json) as T;
   } catch {
     return undefined; // cookie manipulada o secreto cambiado
   }
@@ -71,11 +73,11 @@ function decrypt(value: string): UserSettings | undefined {
 
 export function readSettings(cookies: AstroCookies): UserSettings {
   const value = cookies.get(SETTINGS_COOKIE)?.value;
-  return (value && decrypt(value)) || {};
+  return (value && unseal<UserSettings>(value)) || {};
 }
 
 export function writeSettings(cookies: AstroCookies, settings: UserSettings, secure: boolean): void {
-  cookies.set(SETTINGS_COOKIE, encrypt(settings), {
+  cookies.set(SETTINGS_COOKIE, seal(settings), {
     httpOnly: true,
     sameSite: 'strict',
     secure,

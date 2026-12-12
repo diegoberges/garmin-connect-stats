@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetToken, GarminAuthError, getAccessToken } from './auth';
+import { currentToken, forgetToken, GarminAuthError, getAccessToken, primeToken, retryAfterSeconds } from './auth';
 
 describe('getAccessToken', () => {
   afterEach(() => {
@@ -44,5 +44,64 @@ describe('getAccessToken', () => {
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({}), { status: 200 }));
     await expect(getAccessToken('k-bad')).rejects.toThrow('Respuesta de token inesperada');
+  });
+});
+
+describe('límite de tokens de Garmin', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const okToken = (t: string) => new Response(JSON.stringify({ access_token: t, expires_in: 3600 }), { status: 200 });
+
+  it('agrupa las peticiones simultáneas de token en una sola', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(okToken('tok-group'));
+    const tokens = await Promise.all(Array.from({ length: 8 }, () => getAccessToken('k-group')));
+    expect(new Set(tokens)).toEqual(new Set(['tok-group']));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tras un 429 no vuelve a pedir token hasta que pasa la espera de Garmin', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ count: 196, limit: 100, retryInSeconds: 21, rateLimitMetaData: 1 }), {
+        status: 429,
+      }),
+    );
+    await expect(getAccessToken('k-429')).rejects.toMatchObject({ status: 429, retryInSeconds: 21 });
+    await expect(getAccessToken('k-429')).rejects.toThrow('vuelve a intentarlo en');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers({ now: Date.now() + 22_000, toFake: ['Date'] });
+    fetchMock.mockResolvedValue(okToken('tok-after'));
+    expect(await getAccessToken('k-429')).toBe('tok-after');
+    vi.useRealTimers();
+  });
+
+  it('retryAfterSeconds lee el cuerpo de Garmin, la cabecera o usa 60 s', () => {
+    expect(retryAfterSeconds('{"retryInSeconds":20.2}')).toBe(21);
+    expect(retryAfterSeconds('no json', '30')).toBe(30);
+    expect(retryAfterSeconds('')).toBe(60);
+  });
+
+  it('primeToken usa un token guardado vigente, pero no uno caducado ni uno rechazado', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const later = Date.now() + 3_600_000;
+    expect(primeToken('k-prime', { accessToken: 'tok-old', expiresAt: Date.now() - 1 })).toBe(false);
+    expect(primeToken('k-prime', { accessToken: 'tok-cookie', expiresAt: later })).toBe(true);
+    expect(currentToken('k-prime')?.accessToken).toBe('tok-cookie');
+    expect(await getAccessToken('k-prime')).toBe('tok-cookie');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    forgetToken('k-prime', 'tok-cookie');
+    expect(currentToken('k-prime')).toBeUndefined();
+    expect(primeToken('k-prime', { accessToken: 'tok-cookie', expiresAt: later })).toBe(false);
+  });
+
+  it('forgetToken con el token rechazado no borra uno ya renovado', () => {
+    const later = Date.now() + 3_600_000;
+    primeToken('k-renew', { accessToken: 'tok-new', expiresAt: later });
+    forgetToken('k-renew', 'tok-stale');
+    expect(currentToken('k-renew')?.accessToken).toBe('tok-new');
   });
 });

@@ -27,7 +27,7 @@ export class GarminApiError extends Error {
 export { GarminAuthError } from './auth';
 
 export interface ClientOptions {
-  /** Ignora la caché y fuerza un token nuevo. */
+  /** Ignora la caché de respuestas (el token se reutiliza: Garmin limita cuántos se piden). */
   fresh?: boolean;
   ttlMs?: number;
 }
@@ -43,17 +43,19 @@ export function createGarminClient(apiKey: string, { fresh = false, ttlMs = DEFA
     const hit = cache.get(cacheKey);
     if (!fresh && hit && hit.expiresAt > Date.now()) return jsonResponse(hit.body);
 
-    const send = async (force: boolean) => {
+    const send = async (token: string) => {
       const req = request.clone();
-      req.headers.set('Authorization', `Bearer ${await getAccessToken(apiKey, { force })}`);
+      req.headers.set('Authorization', `Bearer ${token}`);
       return fetch(req);
     };
 
     const live = async () => {
-      const first = await send(fresh);
+      const token = await getAccessToken(apiKey);
+      const first = await send(token);
       if (first.status !== 401) return first;
-      forgetToken(apiKey); // token caducado antes de tiempo: un reintento con token nuevo
-      return send(true);
+      // Token caducado antes de tiempo: se descarta ese (si otra petición ya lo renovó, se usa el nuevo)
+      forgetToken(apiKey, token);
+      return send(await getAccessToken(apiKey));
     };
 
     // En local, lo ya pedido hoy sale del mock en disco (ver disk-mock.ts) y no gasta peticiones

@@ -2,6 +2,7 @@ import type { APIContext, AstroCookies } from 'astro';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { takeFlash } from '../../lib/flash';
 import * as auth from '../../lib/garmin/auth';
+import { readTokenCookie, TOKEN_COOKIE } from '../../lib/garmin/token-cookie';
 import { readSettings, type UserSettings } from '../../lib/settings';
 import { POST } from './ajustes';
 
@@ -37,7 +38,7 @@ async function callPost(fields: Record<string, string>, settings: UserSettings =
       return new Response(null, { status: code, headers: { Location: path } });
     },
   } as unknown as APIContext);
-  return { res, redirectedTo, status, flash: takeFlash(cookies), saved: readSettings(cookies) };
+  return { res, redirectedTo, status, cookies, flash: takeFlash(cookies), saved: readSettings(cookies) };
 }
 
 describe('POST /api/ajustes', () => {
@@ -53,16 +54,19 @@ describe('POST /api/ajustes', () => {
     expect(empty.flash?.type).toBe('error');
     expect(empty.redirectedTo).toBe('/salud#perfil');
 
-    vi.spyOn(auth, 'getAccessToken').mockResolvedValueOnce('tok-ok');
+    const expiresAt = Date.now() + 3_600_000;
+    vi.spyOn(auth, 'getToken').mockResolvedValueOnce({ accessToken: 'tok-ok', expiresAt });
     const ok = await callPost({ action: 'save', garminApiKey: 'my-key-9999', redirect: '/salud' });
     expect(ok.flash?.type).toBe('success');
     expect(ok.saved.garminApiKey).toBe('my-key-9999');
+    // El token de la validación se guarda para no pedir otro en la siguiente página
+    expect(readTokenCookie(ok.cookies, 'my-key-9999')).toEqual({ accessToken: 'tok-ok', expiresAt });
 
-    vi.spyOn(auth, 'getAccessToken').mockRejectedValueOnce(new auth.GarminAuthError('Key inválida', 401));
+    vi.spyOn(auth, 'getToken').mockRejectedValueOnce(new auth.GarminAuthError('Key inválida', 401));
     const authErr = await callPost({ action: 'save', garminApiKey: 'bad-key' });
     expect(authErr.flash).toEqual({ type: 'error', text: 'Key inválida' });
 
-    vi.spyOn(auth, 'getAccessToken').mockRejectedValueOnce(new Error('boom'));
+    vi.spyOn(auth, 'getToken').mockRejectedValueOnce(new Error('boom'));
     const unkErr = await callPost({ action: 'save', garminApiKey: 'bad-key' });
     expect(unkErr.flash?.text).toContain('Error inesperado');
   });
@@ -99,6 +103,7 @@ describe('POST /api/ajustes', () => {
     const forgetSpy = vi.spyOn(auth, 'forgetToken');
     const out = await callPost({ action: 'remove' }, { garminApiKey: 'old-key', sex: 'male' });
     expect(forgetSpy).toHaveBeenCalledWith('old-key');
+    expect(out.cookies.get(TOKEN_COOKIE)).toBeUndefined();
     expect(out.flash?.type).toBe('success');
     expect(out.saved).toEqual({ sex: 'male' });
   });

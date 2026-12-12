@@ -4,7 +4,8 @@
  */
 import type { APIRoute, AstroCookies } from 'astro';
 import { clearSettings, secretConfigured, writeSettings, type UserSettings } from '../../lib/settings';
-import { forgetToken, getAccessToken, GarminAuthError } from '../../lib/garmin/auth';
+import { forgetToken, getToken, GarminAuthError } from '../../lib/garmin/auth';
+import { clearTokenCookie, writeTokenCookie } from '../../lib/garmin/token-cookie';
 import { setFlash, type Flash } from '../../lib/flash';
 import { THRESHOLD_LIMITS, type AlertThresholds } from '../../lib/sleep-alert';
 
@@ -35,9 +36,11 @@ async function saveKey(ctx: Ctx): Promise<Flash> {
   const apiKey = textField(ctx.form, 'garminApiKey').trim();
   if (!apiKey) return { type: 'error', text: 'Pega tu API key antes de guardar.' };
   try {
-    await getAccessToken(apiKey, { force: true });
+    // Sin forzar: si la key ya tiene un token vigente, vale como validación y no gasta otro
+    const token = await getToken(apiKey);
     ctx.settings.garminApiKey = apiKey;
     writeSettings(ctx.cookies, ctx.settings, ctx.secure);
+    writeTokenCookie(ctx.cookies, apiKey, token, ctx.secure);
     return { type: 'success', text: 'Cuenta de Garmin conectada correctamente.' };
   } catch (err) {
     const known = err instanceof GarminAuthError || !secretConfigured();
@@ -96,6 +99,7 @@ function resetAlert(ctx: Ctx): Flash {
 function removeKey(ctx: Ctx): Flash {
   if (ctx.settings.garminApiKey) forgetToken(ctx.settings.garminApiKey);
   delete ctx.settings.garminApiKey;
+  clearTokenCookie(ctx.cookies);
   persist(ctx);
   return { type: 'success', text: 'Key de Garmin eliminada.' };
 }

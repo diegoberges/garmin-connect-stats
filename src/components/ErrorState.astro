@@ -6,12 +6,17 @@ interface Props {
   error: unknown;
 }
 const { error } = Astro.props;
-const auth = error instanceof GarminAuthError || (error instanceof GarminApiError && error.status === 401);
+const limited = (error instanceof GarminAuthError || error instanceof GarminApiError) && error.status === 429;
+const auth =
+  !limited && (error instanceof GarminAuthError || (error instanceof GarminApiError && error.status === 401));
 /** Qué ha fallado y qué hacer, sin el mensaje técnico (que va al log). */
 function messageFor(): string {
   if (auth) return 'Tu API key de Garmin no es válida o ha caducado.';
-  if (error instanceof GarminApiError && error.status === 429)
-    return 'Garmin está limitando las peticiones. Espera unos minutos y recarga la página.';
+  if (limited && error instanceof GarminAuthError) {
+    const wait = error.retryInSeconds ? `${error.retryInSeconds} s` : 'un minuto';
+    return `Garmin limita cuántas veces se puede conectar seguidas. Espera ${wait} y recarga la página.`;
+  }
+  if (limited) return 'Garmin está limitando las peticiones. Espera unos minutos y recarga la página.';
   if (error instanceof GarminApiError && error.status >= 500)
     return 'Garmin no responde ahora mismo. Prueba a recargar en unos minutos.';
   return 'Ha fallado la petición a Garmin. Recarga la página; si sigue fallando, comprueba la conexión en tu perfil.';
