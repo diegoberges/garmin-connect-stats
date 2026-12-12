@@ -37,7 +37,31 @@ export const MAX_HR = 220;
 export const ISSUE_ACTIONS: Record<IssueKind, string> = {
   duplicate: 'Borra una de las dos en Garmin Connect.',
   gps: 'Corrige la distancia o el tipo de deporte en Garmin Connect.',
-  hr: 'Suele ser el sensor: revisa la gráfica de FC y recorta la sesión o desactiva la FC en Garmin Connect.',
+  hr: 'Suele ser el sensor (sobre todo al empezar). Garmin no deja quitar solo la FC: recorta el tramo malo o bórrala.',
+};
+
+/**
+ * Pasos en Garmin Connect para cada aviso: web (rueda dentada ⚙ de la actividad) y app (menú ⋮).
+ * Garmin no permite borrar solo la FC de una actividad; «Recortar actividad» recalcula sus cifras y
+ * también deja ajustar la distancia (solo en carrera, ciclismo, caminata, senderismo y elíptica).
+ */
+export const ISSUE_STEPS: Record<IssueKind, string[]> = {
+  duplicate: [
+    'Abre las dos y quédate con la más completa (la que tenga FC y GPS).',
+    'En la otra, web: rueda dentada ⚙ (arriba a la derecha) → Eliminar. App: menú ⋮ → Eliminar actividad.',
+    'Vuelve aquí y pulsa «Volver a revisar».',
+  ],
+  gps: [
+    'Si el tipo está mal (p. ej. cinta guardada como carrera), web: pulsa el icono del tipo junto al título y elige el correcto. App: menú ⋮ → Editar → Tipo de actividad.',
+    'Si la distancia está mal, web: rueda dentada ⚙ → Recortar actividad, ajusta la distancia y guarda. App: menú ⋮ → Editar → Recortar actividad.',
+    'Vuelve aquí y pulsa «Volver a revisar».',
+  ],
+  hr: [
+    'Abre la actividad y busca el pico en la gráfica de FC.',
+    'Si está al principio o al final, web: rueda dentada ⚙ → Recortar actividad, deja el pico fuera y guarda. App: menú ⋮ → Editar → Recortar actividad.',
+    'Si está en medio, no se puede quitar solo: déjala como está o, si te estropea las estadísticas, elimínala (⚙ → Eliminar).',
+    'Vuelve aquí y pulsa «Volver a revisar».',
+  ],
 };
 
 /** Enlace a la actividad en Garmin Connect (la propia web de Garmin, con una actividad que ya es tuya allí). */
