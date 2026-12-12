@@ -53,6 +53,9 @@ function makeSyntheticFit(opts: {
       enhancedAltitude: alt,
       cadence: 86,
       fractionalCadence: 0.5,
+      // Dinámica de carrera; el primer registro, parado, a 0 (no debe contar)
+      stanceTime: i === 0 ? 0 : 250,
+      verticalOscillation: i === 0 ? 0 : 85,
       ...(withGps
         ? {
             positionLat: Math.round((40.4 + i * 0.0001) * DEG_TO_SEMI),
@@ -76,6 +79,15 @@ function makeSyntheticFit(opts: {
 }
 
 describe('parseActivityFile (sintético)', () => {
+  it('dinámica de carrera en las series: contacto con el suelo en ms y oscilación vertical en cm, sin ceros', () => {
+    const track = parseActivityFile(makeSyntheticFit({ points: 60 }))!;
+    const gct = track.series.map((p) => p.gct).filter((v) => v !== undefined);
+    const vo = track.series.map((p) => p.vo).filter((v) => v !== undefined);
+    expect(gct.length).toBeGreaterThan(0);
+    expect(new Set(gct)).toEqual(new Set([250]));
+    expect(new Set(vo)).toEqual(new Set([8.5]));
+  });
+
   it('decodifica un ZIP con FIT completo: ruta, series, parciales, pausa, GAP, desacoplamiento y RR', () => {
     // 260 puntos × 10 s = 2600 s (~43 min, > 40 min para aplicar calentamiento en desacoplamiento) y ~9,1 km
     const fit = makeSyntheticFit({ points: 260, stepS: 10, speedMs: 3.5, withGps: true, withPauseAt: 50 });

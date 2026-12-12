@@ -439,7 +439,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - en móvil, el panel de cifras (con el veredicto) va antes que el mapa, y el mapa no se arrastra hasta tocarlo;
   - mapa (topográfico en trail y montaña, callejero en el resto) junto a las cifras clave, con la carga
     TRIMP de la sesión, el RPE y la sensación (si se anotaron) y la potencia (solo con sensor);
-  - ritmo (y GAP), FC, altitud, cadencia y respiración con el cursor y el **zoom** sincronizados; su "Ver datos" es una tabla por km (o cada 5 min) con la
+  - ritmo (y GAP), FC, altitud, cadencia, contacto con el suelo y oscilación vertical (dinámica de carrera, solo con banda o
+    sensor compatible) y respiración con el cursor y el **zoom** sincronizados; su "Ver datos" es una tabla por km (o cada 5 min) con la
     media de cada serie (`bucketTable` en `chart-table.ts`)
     (arrastrar en una amplía todas; los botones solo en la primera);
   - parciales por km con GAP (si hay desnivel) y diferencia con la media de los km completos;
@@ -627,7 +628,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - curva de mejores marcas desde las series del FIT (400 m … 21K; 90 días, año e histórico): hoy sale de los
     `fastestSplit_*` de Garmin (1 km a maratón, 12 meses frente al histórico);
   - forma de maratón (índice de Runalyze);
-  - dinámicas de carrera según el ritmo;
+  - dinámicas de carrera según el ritmo (en la ficha ya hay series y el equilibrio izq./dcha.; falta la evolución);
   - indicador de subidas.
 - **Comparador**: pulir estadísticas con el usuario.
 - **Seguridad**: CSP de scripts (necesita un nonce por petición para los scripts en línea).
