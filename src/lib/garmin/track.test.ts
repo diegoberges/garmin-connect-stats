@@ -88,6 +88,16 @@ describe('parseActivityFile (sintético)', () => {
     expect(new Set(vo)).toEqual(new Set([8.5]));
   });
 
+  it('cada punto de las series lleva su posición GPS (para el cursor en el mapa), y ninguno sin GPS', () => {
+    const withGps = parseActivityFile(makeSyntheticFit({ points: 60 }))!;
+    expect(withGps.series.every((p) => p.pos !== undefined)).toBe(true);
+    const [lat, lon] = withGps.series.at(-1)!.pos!;
+    expect(lat).toBeCloseTo(40.4 + 59 * 0.0001, 4);
+    expect(lon).toBeCloseTo(-3.7 + 59 * 0.0001, 4);
+    const noGps = parseActivityFile(makeSyntheticFit({ points: 60, withGps: false }))!;
+    expect(noGps.series.some((p) => p.pos !== undefined)).toBe(false);
+  });
+
   it('decodifica un ZIP con FIT completo: ruta, series, parciales, pausa, GAP, desacoplamiento y RR', () => {
     // 260 puntos × 10 s = 2600 s (~43 min, > 40 min para aplicar calentamiento en desacoplamiento) y ~9,1 km
     const fit = makeSyntheticFit({ points: 260, stepS: 10, speedMs: 3.5, withGps: true, withPauseAt: 50 });

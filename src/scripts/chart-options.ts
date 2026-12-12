@@ -330,12 +330,34 @@ function annotationsOf(spec: ChartSpec, env: ChartEnv): Options['annotations'] {
   };
 }
 
-/** Las gráficas del mismo grupo comparten cursor; cada una necesita un id propio. */
+/** Evento del documento con el punto bajo el cursor de un grupo de gráficas (índice -1 al salir). */
+export const CHART_CURSOR_EVENT = 'chart-cursor';
+export interface ChartCursorDetail {
+  group: string;
+  index: number;
+}
+
+function emitCursor(group: string, index: number) {
+  document.dispatchEvent(new CustomEvent<ChartCursorDetail>(CHART_CURSOR_EVENT, { detail: { group, index } }));
+}
+
+/**
+ * Las gráficas del mismo grupo comparten cursor; cada una necesita un id propio. Además avisan del punto
+ * bajo el cursor (p. ej. para marcarlo en el mapa del recorrido).
+ */
 function groupOf(spec: ChartSpec) {
-  if (!spec.group) return {};
+  const group = spec.group;
+  if (!group) return {};
   return {
-    group: spec.group,
-    id: `${spec.group}-${spec.series[0]?.name ?? ''}-${Math.random().toString(36).slice(2, 7)}`,
+    group,
+    id: `${group}-${spec.series[0]?.name ?? ''}-${Math.random().toString(36).slice(2, 7)}`,
+    events: {
+      mouseMove: (_e: unknown, _chart: unknown, opts?: { dataPointIndex?: number | string | null }) => {
+        const index = Number(opts?.dataPointIndex ?? -1);
+        emitCursor(group, Number.isInteger(index) ? index : -1);
+      },
+      mouseLeave: () => emitCursor(group, -1),
+    },
   };
 }
 

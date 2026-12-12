@@ -26,6 +26,8 @@ export interface SeriesPoint {
   gct?: number;
   /** oscilación vertical, cm (dinámica de carrera) */
   vo?: number;
+  /** [lat, lon] al final del tramo, para marcar en el mapa el punto bajo el cursor de las gráficas */
+  pos?: [number, number];
 }
 
 export interface KmSplit {
@@ -230,10 +232,17 @@ function buildSeries(samples: Sample[]): Pick<ActivityTrack, 'series' | 'xUnit'>
       resp: round(avg(g.map((s) => s.resp))),
       gct: round(avg(g.map((s) => s.gct))),
       vo: round(avg(g.map((s) => (s.vo === undefined ? undefined : s.vo / 10))), 1),
+      pos: lastPosition(g),
     });
     prev = end;
   }
   return { series, xUnit: byDistance ? 'km' : 'min' };
+}
+
+/** Última posición GPS válida de un tramo (ni ausente ni 0,0), redondeada a ~1 m. */
+function lastPosition(g: Sample[]): [number, number] | undefined {
+  const s = g.findLast((x) => x.lat !== undefined && x.lon !== undefined && (x.lat !== 0 || x.lon !== 0));
+  return s ? [round(s.lat, 5)!, round(s.lon, 5)!] : undefined;
 }
 
 const round = (v: number | undefined, digits = 0) =>

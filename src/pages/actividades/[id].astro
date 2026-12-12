@@ -588,7 +588,11 @@ const label = 'type-label';
           {hasMap && (
             <div class="min-w-0 lg:col-span-3">
               {/* En escritorio el mapa ocupa todo el alto de su fila (el del panel de cifras) */}
-              <RouteMap route={track!.route} style={mapStyleFor(run.typeKey)} />
+              <RouteMap
+                route={track!.route}
+                style={mapStyleFor(run.typeKey)}
+                cursor={charts.length ? { group: 'actividad', points: series.map((p) => p.pos ?? null) } : undefined}
+              />
             </div>
           )}
           {/* En móvil, las cifras y el veredicto antes que el mapa */}
@@ -674,11 +678,14 @@ const label = 'type-label';
                 <p class="text-xs text-muted-foreground">
                   {/* El texto depende de la entrada: en pantalla táctil no hay cursor */}
                   <span class="pointer-coarse:hidden">
-                    Pasa el cursor: las gráficas marcan el mismo punto. Arrastra sobre una para ampliar un tramo en
-                    todas
+                    Pasa el cursor: las gráficas marcan el mismo punto
+                    {track?.route.length ? ' y el mapa, dónde estabas' : ''}. Arrastra sobre una para ampliar un tramo
+                    en todas
                   </span>
                   <span class="hidden pointer-coarse:inline">
-                    Toca una gráfica: todas marcan el mismo punto. Los botones de la primera amplían un tramo en todas
+                    Toca una gráfica: todas marcan el mismo punto
+                    {track?.route.length ? ' y el mapa, dónde estabas' : ''}. Los botones de la primera amplían un tramo
+                    en todas
                   </span>
                 </p>
               )}
