@@ -675,7 +675,7 @@ const label = 'type-label';
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <h2 class="type-card">A lo largo de la actividad</h2>
               {charts.length > 1 && (
-                <p class="text-xs text-muted-foreground">
+                <p class="max-w-[80ch] text-xs text-muted-foreground">
                   {/* El texto depende de la entrada: en pantalla táctil no hay cursor */}
                   <span class="pointer-coarse:hidden">
                     Pasa el cursor: las gráficas marcan el mismo punto
@@ -707,7 +707,13 @@ const label = 'type-label';
           </section>
         )}
 
-        <div class:list={['grid items-start gap-6', splitRows.length > 1 && 'lg:grid-cols-2']}>
+        {/* Dos columnas solo si hay algo a cada lado: si no, la tarjeta que haya ocupa todo el ancho */}
+        <div
+          class:list={[
+            'grid items-start gap-6',
+            splitRows.length > 1 && (zoneTotal > 0 || (paceZoneS && paceZoneTotal > 0)) && 'lg:grid-cols-2',
+          ]}
+        >
           {splitRows.length > 1 && (
             <section class:list={[card, 'min-w-0 p-4']}>
               <h2 class="type-card">Parciales por km</h2>
@@ -782,9 +788,9 @@ const label = 'type-label';
                 </table>
               </section>
               <p class="mt-2 text-xs text-muted-foreground">
-                Barra más larga = km más rápido; el mejor, en color pleno y con el ritmo subrayado.
+                Barra más larga = km más rápido; el mejor, en color pleno y con el ritmo subrayado.{' '}
                 <span class="hidden sm:inline">
-                  «vs media»: diferencia con la media de los km completos ({cycling ? 'km/h' : 's/km; + es más lento'}).
+                  «vs media»: diferencia con la media de los km completos ({cycling ? 'km/h' : 's/km; + es más lento'}).{' '}
                 </span>
                 {showSplitGap ? 'GAP: ritmo ajustado por pendiente (Minetti).' : ''}
               </p>
@@ -846,7 +852,12 @@ const label = 'type-label';
           </div>
         </div>
 
-        <div class="grid items-start gap-6 lg:grid-cols-2">
+        <div
+          class:list={[
+            'grid items-start gap-6',
+            rr && (dynamics.length > 0 || power.length > 0 || others.length > 0) && 'lg:grid-cols-2',
+          ]}
+        >
           {rr && (
             <section class:list={[card, 'p-4']}>
               <h2 class="type-card">Variabilidad de la FC durante la sesión</h2>

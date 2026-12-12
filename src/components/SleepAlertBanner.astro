@@ -2,12 +2,13 @@
 /**
  * Alerta "Fatiga por sueño" en la cabecera de todas las páginas (regla en lib/sleep-alert.ts).
  * Se carga como isla de servidor (`server:defer` en Base.astro): consulta salud y carga sin retrasar la
- * página. Si algo falla, no se muestra: la alerta nunca debe romper una página.
+ * página. Mientras llega, Base.astro muestra «Comprobando…» sin ocupar sitio. Si algo falla, lo dice en una
+ * línea discreta (para no confundirlo con «sin alerta»): la alerta nunca debe romper una página.
  */
-import { clientFor, getActivities, getDailyHealth, getHrReference } from '../lib/garmin';
+import { clientFor, getActivities, getAllActivities, getDailyHealth, getHrReference } from '../lib/garmin';
 import { addDays, isoDate } from '../lib/dates';
 import { currentAlert, resolveThresholds, type SleepFatigueAlert } from '../lib/sleep-alert';
-import { acwr, acwrZone, dailyLoad, estimateHrParams, pmc, WARMUP_DAYS } from '../lib/load';
+import { acwr, acwrZone, estimateHrParams, todayModel, WARMUP_DAYS } from '../lib/load';
 import { dayLabel, hoursMinutes, int, km } from '../lib/format';
 
 /** 7 días de la regla + 60 de línea base de VFC + 1 por si la noche de hoy no se ha sincronizado. */
@@ -21,19 +22,22 @@ let alert: SleepFatigueAlert | undefined;
 let ratio: number | undefined;
 let form: number | undefined;
 let calibrating = false;
+let failed = false;
 if (client) {
   try {
     const days = await getDailyHealth(client, addDays(today, -HEALTH_DAYS), today);
     alert = currentAlert(days, today, t).alert;
     if (alert) {
-      // Contexto de carga (si falla, la alerta se muestra igual sin él)
-      const loadFrom = addDays(today, -WARMUP_DAYS);
+      // Contexto de carga, con el mismo modelo que el estado de forma de Salud (todo el historial, memo de 6 h;
+      // si falla, lo reciente). Si todo falla, la alerta se muestra igual sin él.
       const [acts, ref] = await Promise.all([
-        getActivities(client, loadFrom, today).catch(() => undefined),
+        getAllActivities(client, today).catch(() =>
+          getActivities(client, addDays(today, -WARMUP_DAYS), today).catch(() => undefined),
+        ),
         getHrReference(client).catch(() => undefined),
       ]);
       const hr = acts && { ...(ref ?? estimateHrParams(acts)), sex: Astro.locals.settings.sex };
-      const now = acts && hr ? pmc(dailyLoad(acts, loadFrom, today, hr)).at(-1) : undefined;
+      const now = acts && hr ? todayModel(acts, today, hr).at(-1) : undefined;
       // Con menos de 42 días de historial la forma física está a medio construir: ni ratio ni forma
       if (now?.formPct !== undefined) {
         ratio = acwr(now);
@@ -44,6 +48,7 @@ if (client) {
     }
   } catch (err) {
     console.error('[alerta de sueño]', err);
+    failed = true;
   }
 }
 
@@ -58,6 +63,11 @@ function signed(v: number): string {
 }
 ---
 
+{failed && (
+  <p class="mx-auto max-w-6xl px-4 pt-2 text-xs text-muted-foreground">
+    No se ha podido comprobar la alerta de fatiga por sueño.
+  </p>
+)}
 {alert && (
   <div class="mx-auto max-w-6xl px-4 pt-4">
     <section
@@ -106,20 +116,13 @@ function signed(v: number): string {
           </dd>
         </div>
         <div>
-          <dt class="text-xs text-muted-foreground">Deuda de sueño (7 días)</dt>
-          <dd class="font-semibold tabular-nums">{hoursMinutes(alert.debtS)}</dd>
-          <dd class="text-xs text-muted-foreground">
-            {t.sleepTargetH !== undefined ? `objetivo ${hours(t.sleepTargetH)} h` : 'frente a la necesidad de Garmin'}
-          </dd>
-        </div>
-        <div>
           <dt class="text-xs text-muted-foreground">Ratio agudo:crónico</dt>
           <dd class="font-semibold tabular-nums">{ratio === undefined ? '—' : km(ratio, 2)}</dd>
           {calibrating && <dd class="text-xs text-muted-foreground">Calibrando (42 días)</dd>}
           {ratio !== undefined && <dd class="text-xs text-muted-foreground">{acwrZone(ratio).label}</dd>}
         </div>
         <div>
-          <dt class="text-xs text-muted-foreground">Forma</dt>
+          <dt class="text-xs text-muted-foreground">Frescura</dt>
           <dd class="font-semibold tabular-nums">{form === undefined ? '—' : signed(form)}</dd>
         </div>
         <div>

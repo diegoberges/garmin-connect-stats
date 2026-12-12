@@ -14,7 +14,7 @@ import { addDays, dateRange } from './dates';
 import type { DayHealth } from './garmin/types';
 
 export interface AlertThresholds {
-  /** Objetivo de sueño para la deuda (h). Sin él se usa la necesidad que calcula Garmin y, si falta, 7,5 h. */
+  /** Objetivo de sueño (h) para la disposición. Sin él se usa la necesidad que calcula Garmin. */
   sleepTargetH?: number;
   /** Una noche por debajo de esto es "corta" (h). */
   shortNightH: number;
@@ -46,7 +46,6 @@ export const THRESHOLD_LIMITS: Record<keyof AlertThresholds, { min: number; max:
   rhrBpm: { min: 2, max: 15, step: 1 },
 };
 
-const FALLBACK_TARGET_S = 7.5 * 3600;
 const WEEK = 7;
 const HRV_BASE_DAYS = 60;
 const HRV_MIN_NIGHTS = 21;
@@ -66,8 +65,6 @@ export interface SleepFatigueAlert {
   /** Noches cortas y noches con dato en los 7 días que terminan en `date`. */
   shortNights: number;
   nightsWithData: number;
-  /** Deuda de 7 días: Σ(objetivo − dormido), sin bajar de 0. */
-  debtS: number;
   /** Escalado por VFC baja: media de 7 días y límite inferior (ms). */
   hrv?: { avg7: number; limit: number };
   /** Escalado por FC en reposo alta: media de 7 días y línea base (ppm). */
@@ -92,18 +89,6 @@ function window(byDate: Map<string, DayHealth>, from: string, to: string, pick: 
     const day = byDate.get(d);
     return day ? pick(day) : undefined;
   });
-}
-
-/** Deuda de sueño de los 7 días que terminan en `date`. */
-export function weeklySleepDebt(byDate: Map<string, DayHealth>, date: string, t: AlertThresholds): number {
-  let debt = 0;
-  for (const d of dateRange(addDays(date, -(WEEK - 1)), date)) {
-    const day = byDate.get(d);
-    if (day?.sleepS === undefined) continue;
-    const target = t.sleepTargetH !== undefined ? t.sleepTargetH * 3600 : (day.sleepNeedS ?? FALLBACK_TARGET_S);
-    debt += target - day.sleepS;
-  }
-  return Math.max(0, debt);
 }
 
 /** VFC de 7 días por debajo de la línea base de los 60 días anteriores − k·DE (en ln). */
@@ -158,7 +143,6 @@ export function evaluateSleepFatigue(
     remS: last.remS,
     shortNights,
     nightsWithData: nights.length,
-    debtS: weeklySleepDebt(byDate, date, t),
     hrv,
     rhr,
   };

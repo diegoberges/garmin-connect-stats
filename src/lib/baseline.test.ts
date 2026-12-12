@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaTrend, hrvTrend, median, sleepDebt, todayStatus, weeklyIntensity } from './baseline';
+import { deltaTrend, hrvTrend, median, todayStatus, weeklyIntensity } from './baseline';
 import { addDays } from './dates';
 import type { DayHealth } from './garmin/types';
 
@@ -49,23 +49,14 @@ describe('deltaTrend', () => {
   });
 });
 
-describe('sleepDebt', () => {
-  it('suma solo lo que falta', () => {
-    const days = series(7, (i) => ({ sleepS: i < 2 ? 6 * 3600 : 9 * 3600 }));
-    expect(sleepDebt(days).debtS).toBe(4 * 3600);
-  });
-});
-
 describe('todayStatus', () => {
   it('normal cuando todo está en rango', () => {
     expect(todayStatus(series(70), fmt).state).toBe('normal');
   });
-  it('alerta con FC alta, respiración alta, HRV baja y deuda de sueño', () => {
-    const days = series(70, (i) =>
-      i >= 63 ? { restingHr: 58, sleepRespiration: 16, hrvLastNight: 40, sleepS: 6 * 3600 } : {},
-    );
+  it('alerta con FC alta, respiración alta y HRV baja', () => {
+    const days = series(70, (i) => (i >= 63 ? { restingHr: 58, sleepRespiration: 16, hrvLastNight: 40 } : {}));
     const s = todayStatus(days, fmt);
-    expect(s.warns).toBe(4);
+    expect(s.warns).toBe(3);
     expect(s.state).toBe('alert');
   });
   it('calibrando sin historial', () => {

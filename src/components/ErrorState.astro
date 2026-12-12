@@ -4,8 +4,10 @@ import { GarminApiError } from '../lib/garmin/client';
 
 interface Props {
   error: unknown;
+  /** Qué no se ha podido cargar ("tu salud diaria"), si el resto de la página sí se muestra */
+  what?: string;
 }
-const { error } = Astro.props;
+const { error, what } = Astro.props;
 const limited = (error instanceof GarminAuthError || error instanceof GarminApiError) && error.status === 429;
 const auth =
   !limited && (error instanceof GarminAuthError || (error instanceof GarminApiError && error.status === 401));
@@ -14,21 +16,29 @@ function messageFor(): string {
   if (auth) return 'Tu API key de Garmin no es válida o ha caducado.';
   if (limited && error instanceof GarminAuthError) {
     const wait = error.retryInSeconds ? `${error.retryInSeconds} s` : 'un minuto';
-    return `Garmin limita cuántas veces se puede conectar seguidas. Espera ${wait} y recarga la página.`;
+    return `Garmin limita cuántas veces se puede conectar seguidas. Espera ${wait} y vuelve a intentarlo.`;
   }
-  if (limited) return 'Garmin está limitando las peticiones. Espera unos minutos y recarga la página.';
+  if (limited) return 'Garmin está limitando las peticiones. Espera unos minutos y vuelve a intentarlo.';
   if (error instanceof GarminApiError && error.status >= 500)
-    return 'Garmin no responde ahora mismo. Prueba a recargar en unos minutos.';
-  return 'Ha fallado la petición a Garmin. Recarga la página; si sigue fallando, comprueba la conexión en tu perfil.';
+    return 'Garmin no responde ahora mismo. Vuelve a intentarlo en unos minutos.';
+  return 'Ha fallado la petición a Garmin. Vuelve a intentarlo; si sigue fallando, comprueba la conexión en tu perfil.';
 }
 const message = messageFor();
 if (!auth) console.error('[garmin]', error);
 ---
 
 <div class="border p-6 text-sm border-red-900/60 bg-red-950/40 text-red-300" role="alert">
-  <p class="font-semibold">No se han podido cargar los datos</p>
+  <p class="font-semibold">{what ? `No se ha podido cargar ${what}` : 'No se han podido cargar los datos'}</p>
   <p class="mt-1 break-words">{message}</p>
-  <a href="#perfil" data-open-profile class="mt-3 inline-block font-medium underline"
-    >{auth ? 'Actualizar la key' : 'Comprobar la conexión'}</a
-  >
+  <p class="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+    {/* Reintentar: la misma página con los mismos filtros (data-vista="keep"); un GET sin efectos */}
+    {!auth && (
+      <a href={Astro.url.pathname} data-vista="keep" class="font-medium underline">
+        Reintentar
+      </a>
+    )}
+    <a href="#perfil" data-open-profile class="font-medium underline">
+      {auth ? 'Actualizar la key' : 'Comprobar la conexión'}
+    </a>
+  </p>
 </div>

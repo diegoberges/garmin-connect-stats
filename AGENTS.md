@@ -2,7 +2,7 @@
 
 Panel personal de estadísticas a partir de los datos de **Garmin Connect** (Personal API oficial).
 Responde a dos preguntas: **Salud** (¿cómo estoy hoy y llevo una vida sana?) y **Rendimiento**
-(¿mi entrenamiento me hace mejor, más eficiente y más rápido?), más el detalle de **Actividades**,
+(¿mi entrenamiento me hace mejor, más eficiente y más rápido?; lo de hoy, incluido el estado de forma, va en Salud), más el detalle de **Actividades**,
 **Competiciones**, un **Comparador** entre años y **Calidad de datos**.
 
 Hoy es para un único usuario, pero está pensado para que cualquiera use su propia API key:
@@ -159,7 +159,8 @@ src/
     dev/capture.ts            # SOLO DEV: guarda respuestas reales en .data/raw/
   components/                 # StatCard, ChartCard, DataTable, ActivityTable, Pagination, RangeSelector, FilterGroup,
                               # Collapsible, PageIndex, RelatedLink, YearCalendar, ProfileMenu, RouteMap,
-                              # SleepAlertBanner, Trophy, TrophyTip, ConnectPrompt, ErrorState, NotFound, LoadingIndicator
+                              # SleepAlertBanner, Trophy, TrophyTip, ConnectPrompt, ErrorState, NotFound, LoadingIndicator,
+                              # FormStatusCard (estado de forma de hoy), Vo2Summary, DecouplingTable
   lib/
     garmin/                   # todo lo que habla con Garmin
       index.ts                # clientFor(locals) y reexportaciones públicas del módulo
@@ -178,7 +179,8 @@ src/
       fixtures.ts             # cliente falso con las capturas de .data/raw (solo dev)
     baseline.ts               # Salud: rangos personales, estado de hoy, minutos de intensidad
     sleep-alert.ts            # alerta "Fatiga por sueño": regla, umbrales configurables e histórico
-    load.ts                   # Rendimiento: carga (TRIMP de Banister), forma física/fatiga/forma, ACWR, rampa, monotonía
+    load.ts                   # carga (TRIMP de Banister), forma física/fatiga/frescura, ACWR, rampa, monotonía
+    form-status.ts            # estado de forma de hoy (zona, indicadores y avisos) para Salud y la disposición
     volume.ts                 # volumen por deporte frente al periodo anterior y filtro de la carga
     readiness.ts              # disposición 0–100 (z de VFC, FC reposo, sueño y TSB con pesos documentados)
     efficiency.ts             # Rendimiento: Minetti, EF, VDOT, velocidad crítica
@@ -322,8 +324,11 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - **alto**: además, VFC de 7 días < línea base de 60 días − 1 DE (en ln) o FC en reposo de 7 días >
     mediana de los 30 días previos + 5 ppm.
 - Una noche sin dato no cuenta como corta. Si la de hoy no se ha sincronizado, se evalúa la de ayer.
-- Contexto: anoche (profundo y REM), noches cortas, deuda de 7 días (frente al objetivo o, sin él, a la
-  necesidad de Garmin), ratio A:C y forma (TSB), que se ocultan mientras la carga está calibrando.
+- Contexto: anoche (profundo y REM), noches cortas, ratio A:C y frescura (TSB, con el mismo modelo que el estado de forma: `todayModel` sobre todo
+  el historial), que se ocultan mientras la carga está calibrando.
+- Mientras llega, `Base.astro` pinta «Comprobando la alerta de fatiga por sueño…» (posición absoluta: no empuja ni
+  salta) y la región viva anuncia la alerta al aparecer. Si falla, una línea discreta lo dice (no se confunde con
+  «sin alerta»).
 - Umbrales configurables en el menú de perfil (`settings.alert`, validados con `THRESHOLD_LIMITS`).
 - Sin base de datos: el histórico ("Alertas de fatiga por sueño" en `/salud#alertas`) se calcula
   evaluando la regla día a día.
@@ -334,16 +339,27 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - HRV: media de 7 días de ln(HRV) frente a una banda de 60 días (μ ± 0,75σ). Hacen falta 21 noches.
   - FC en reposo: frente a la mediana de 60 días; alerta a partir de +5 ppm.
   - Respiración nocturna: frente a la mediana de 30 días; alerta a partir de +1,5 rpm.
-  - Deuda de sueño: 7 noches frente a la necesidad que calcula Garmin; alerta a partir de 4 h.
-  - Estado según las señales fuera de rango: 0–1 normal, 2 atención, ≥3 posible enfermedad o mala recuperación.
+  - Sin deuda de sueño, a propósito: con hijos pequeños es una cifra que solo desespera y no se puede corregir. El
+    sueño ya entra en la alerta de fatiga, en la disposición y en Recuperación. No la vuelvas a añadir.
+  - Estado según las señales fuera de rango: 0–1 normal, 2 atención, 3 posible enfermedad o mala recuperación.
     Sin datos suficientes, "calibrando".
-  - Con una sola señal fuera, el estado sigue siendo normal pero el veredicto la nombra ("En tu rango, salvo …").
+  - Con una sola señal fuera, el estado sigue siendo normal pero el veredicto la nombra ("En tu rango, salvo …") y el
+    borde de la tarjeta va en ámbar, como la señal (verde junto a "Fuera de rango" se leía contradictorio).
     Una señal fuera va en ámbar con la etiqueta "Fuera de rango" en texto; la VFC por encima del rango, con un
-    punto verde hueco ("no suma"). En la interfaz se dice siempre VFC (no HRV) y "Forma" (no "Forma (TSB)").
+    punto verde hueco ("no suma"). En la interfaz se dice siempre VFC (no HRV) y "Frescura" (no "Forma (TSB)").
+  - Si ninguna señal se sale pero algo de anoche baja la disposición (z < −1, casi siempre el sueño), el veredicto lo
+    nombra ("En tu rango, pero dormiste poco") y el borde va en ámbar: verde con "baja por sueño" se contradecía.
   - Bajo "Hoy" se dice de qué noche son los datos ("Noche del mié 25 al jue 26 · te levantaste a las 06:33"); si la
     última noche con datos no es la de hoy, aviso en ámbar de que el reloj no ha sincronizado.
   - Las señales son la lectura principal (`.type-readout`, LED); la disposición va después, a tamaño de valor, con el
-    desglose plegado y, si algo tira de ella hacia abajo, "Pide atención: …" fuera en texto.
+    desglose plegado y un solo mensaje ("Como tu día normal; le resta sueño de anoche (6 h 24 min)").
+  - En móvil: veredicto, señales y, al final, la explicación; en escritorio, veredicto y explicación a la izquierda.
+- **Estado de forma · hoy** (`FormStatusCard`, `#forma`), justo debajo de Hoy: zona según la frescura, frescura,
+  forma física y fatiga; los indicadores de carga plegados y, si alguno pide atención, dicho fuera. La forma física
+  lleva la misma lectura a 6 semanas que "¿Estás mejorando?" y la de esta semana ("+153 % en 6 semanas; bajando esta
+  semana (−2,4)", `fitnessChangeText` y `fitnessWeekText`), para que un ↑ en Rendimiento y un ↓ en Salud no se
+  contradigan; en móvil va en su línea bajo las tres cifras. "Cómo se calcula", al final (en móvil, las cifras primero).
+  Si falla la salud diaria, Salud muestra el error ("No se ha podido cargar tu salud diaria") y debajo esta tarjeta. Sale de `formStatus` (`lib/form-status.ts`) con todo el historial (`getAllActivities`, memo de 6 h).
 - **Recuperación**, en este orden: horas de sueño y alertas de fatiga (30 días), regularidad del sueño, y VFC y FC
   en reposo con banda de rango normal. Estas dos llevan un selector "30 días | 12 meses" (`FilterGroup` en el hueco
   `controls` de `ChartCard`, por enlace `?vfc=12m` / `?fc=12m` con ancla a la tarjeta); el de 12 meses solo aparece con
@@ -354,8 +370,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     30–60 algo irregular, > 60 irregular) y jet lag social (punto medio del sueño de las noches que acaban en
     sábado o domingo frente a las laborables; > 1 h, a vigilar). Gráfica `rangeBar` con formato `clock`.
 - **Vida sana**:
-  - Edad física con sus palancas (la cifra a la izquierda y las palancas a la derecha) y enlace al VO2máx, que está en
-    Rendimiento.
+  - Edad física con sus palancas (la cifra a la izquierda y las palancas a la derecha, "19,8 · meta 75") y enlace al
+    VO2máx, que está en Rendimiento. Debajo se aclara que son los valores de Garmin, no los de hoy (la FC en reposo
+    puede no coincidir con la de Hoy).
   - Minutos de intensidad semanales (moderados + vigorosos ×2) frente a los 150 de la OMS. La API suele dar 0 en
     el resumen diario: cada día se toma lo mayor entre Garmin y las zonas de FC de las actividades (Z2–Z3
     moderados, Z4–Z5 vigorosos; `INTENSITY_ZONES` en `baseline.ts`).
@@ -368,21 +385,24 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Contexto** (evidencia limitada): Body Battery, estrés (se muestra como "activación fisiológica") y fases del sueño.
 
 - **Disposición** (en la tarjeta Hoy): 0–100, 50 = tu día normal. z de VFC (35 %), FC en reposo (25 %),
-  sueño frente al objetivo (25 %) y forma TSB (15 %), cada una limitada a ±3; orientativa.
+  sueño de anoche frente al objetivo del perfil o, sin él, la necesidad de Garmin (25 %) y frescura TSB (15 %, la del estado de forma), cada una limitada a ±3; orientativa.
 
 ### Rendimiento (`/rendimiento`)
 
-- Orden: Estado de forma (hoy), **¿Estás mejorando?**, Eficiencia y progreso, Constancia, Carga, Volumen y Carrera.
-- El periodo (`?semanas=`) no va junto al título: solo cambia Eficiencia, Carga y Carrera, y cada una lleva su selector
-  (pequeño, con ancla a la sección). "¿Estás mejorando?" va sin borde de estado: el único veredicto con color es Estado
-  de forma.
+- Responde solo "¿estoy mejorando?": el estado de forma de hoy está en Salud (`/salud#forma`), enlazado desde Carga.
+- Orden: **¿Estás mejorando?**, Eficiencia y progreso, Constancia y volumen, Carga y Carrera.
+- Un solo selector de periodo (`?semanas=`, `#periodo`) junto al índice "Ir a": cambia las gráficas de Eficiencia,
+  Carga y Carrera, que lo recuerdan junto a su título ("Periodo: 12 sem · cambiar", enlace al selector). Carga
+  conserva su filtro de actividades. "¿Estás mejorando?" va sin borde de estado (su veredicto va en texto).
+- **Nombres**: "Frescura" es forma física − fatiga (TSB, en % de la forma física); "Forma física" es la carga de 42
+  días; "Estado de forma" es la tarjeta de hoy. No uses "Forma" a secas para la métrica.
 - **¿Estás mejorando?** (`lib/progress.ts`): cuatro lecturas frente a hace 6 semanas, cada una con flecha, palabra y
   enlace a su detalle: ritmo a la FC habitual de rodaje (±1 % estable), VO2máx estimado (±0,5), marcas de los últimos
   12 meses que igualan o mejoran el histórico, y forma física (±5 %). Veredicto: 2 o más a favor y ninguna en contra,
   "Sí, estás mejorando"; al revés, "Vas a menos"; si no, estable o mixto. Los cambios se redondean como se muestran
   antes de clasificarlos.
 
-- **Cifras de hoy** (Estado de forma, sus indicadores de carga y la forma física de "¿Estás mejorando?"): siempre con
+- **Cifras de hoy** (el estado de forma de Salud, sus indicadores de carga y la forma física de "¿Estás mejorando?"): siempre con
   todas las actividades del historial y una ventana fija de 365 días más el calentamiento (`todayModel` en `load.ts`).
   No cambian con el periodo ni con el filtro de carga, que solo afectan a las gráficas. Si el historial completo falla,
   se usa lo del periodo. (Con `GARMIN_FIXTURES=1` el historial completo es escaso, así que esas cifras salen más bajas.)
@@ -393,24 +413,29 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Filtro `?carga=` (todas, sin caminatas, solo carrera) para la carga; los días de fuerza se cuentan siempre.
   - Ratio agudo:crónico (fatiga / forma física; < 0,8 baja, 0,8–1,3 óptima, > 1,5 riesgo), rampa de la
     forma física en 7 días (> 5 vigilar, > 8 alerta) y monotonía y strain de Foster de 7 días. En la tarjeta de
-    estado solo se ven forma, forma física y fatiga; el resto va en "Más indicadores de carga" y, si alguno pide
+    estado (en Salud) solo se ven frescura, forma física y fatiga; el resto va en "Más indicadores de carga" y, si alguno pide
     atención, se avisa fuera del plegable. El ratio en el tiempo va plegado en la tarjeta de forma física.
-  - Forma física (media exponencial de 42 días), fatiga (7 días) y forma en % de la forma física, con zonas orientativas.
+  - Forma física (media exponencial de 42 días), fatiga (7 días) y frescura en % de la forma física, con zonas
+    orientativas.
   - Estado "calibrando" con menos de 42 días desde la primera carga.
 - Carga semanal por tipo con aviso si sube más de un 25 % sobre la media de 4 semanas; días de fuerza.
-- Volumen (todos los deportes): una línea con sesiones y tiempo de esta semana frente a la pasada a estas alturas; el
-  detalle por deporte (sesiones, km, tiempo y desnivel, semana y mes en curso) va plegado.
+- Volumen (todos los deportes), dentro de Constancia: una línea con sesiones y tiempo de esta semana frente a la pasada a
+  estas alturas; el detalle por deporte (sesiones, km, tiempo y desnivel, semana y mes en curso) va plegado.
 - **Distribución de intensidad**: Z1–Z2 baja, Z3 moderada, Z4–Z5 alta, con la referencia del 80 % suave.
 - **Carrera**: una tarjeta con esta semana (la pasada a estas alturas entre paréntesis, en gris: a mitad de semana
   siempre "falta", así que no se pinta en rojo) y los totales del periodo, junto a los km por semana. Racha a 0: "En pausa".
-- **Mejores marcas**: últimos 12 meses frente al histórico, a partir de `fastestSplit_*` de cada actividad.
+- **Mejores marcas**: últimos 12 meses frente al histórico, a partir de `fastestSplit_*` de cada actividad. Si la de 12
+  meses es la histórica, la columna Histórica dice "La misma" y la diferencia, "Récord".
 - **Eficiencia** (fase 3):
   - Factor de eficiencia (m/min ÷ FC) solo en rodajes comparables: asfalto/cinta, 30–120 min,
     ≤ 15 m/km de desnivel y efecto base/recuperación.
   - Ritmo a la FC mediana de rodaje: una sola gráfica (cada rodaje y media de 28 días) que expresa el factor de
     eficiencia en min/km; la tabla de "Ver datos" incluye el EF.
-  - Desacoplamiento de las últimas 8 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti).
-  - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas.
+  - Desacoplamiento de las últimas 8 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti): las 4
+    más recientes a la vista y el resto plegado (`DecouplingTable`).
+  - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas. Una sola predicción a la vista (la de tus
+    marcas); la del VO2máx estimado va plegada en "Otra estimación".
+  - El cambio de eficiencia de la tarjeta de ritmo usa el mismo código que "¿Estás mejorando?": peor en ámbar, no rojo.
 - **Progresión**:
   - Una sola tarjeta de VO2máx (`#vo2`): arriba el de Garmin con su cambio en el periodo y el percentil por sexo y
     edad (`Vo2Summary`, FRIEND 2015; el sexo se guarda en el perfil y la edad sale de la Edad física), y en la gráfica
@@ -421,7 +446,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     de las carreras (`vo2AxisRange`): las muy alejadas quedan fuera de la escala, pero están en "Ver datos".
   - Pronóstico de 10K y media semana a semana: el VO2máx estimado de cada semana (media de 28 días) tomado como
     VDOT; sin estimación en los 28 días previos, sin pronóstico. (Con la mejor marca de 90 días salía plano.)
-- **Constancia**: número de Eddington de carrera, racha de días con actividad y de semanas corriendo, y el
+- **Constancia**: número de Eddington de carrera, racha de días con actividad y de semanas corriendo (a 0, "En pausa";
+  la unidad pequeña para que la cifra no se parta; en móvil la tercera tarjeta ocupa la fila), y el
   calendario anual (`YearCalendar`, `?anio=`): minutos de actividad por día, competiciones con borde ámbar (al pasar por
   encima, su nombre; al pulsar, la carrera) y enlazadas debajo.
 
@@ -463,14 +489,16 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     partes: frente a la vez anterior y frente a lo habitual (mediana de las 5 anteriores, con desde cuándo;
     `routeComparison`; igual si cambia menos de 3 s/km, 0,3 km/h o 2 ppm). Sin veces anteriores: "Primera vez en esta
     ruta". La VFC de la sesión va plegada (sin referencia con la que compararla).
-- `/competiciones`: `eventType=race` de todo el historial, por años (la API puede ignorar el filtro: también se
+- `/competiciones`: `eventType=race` de todo el historial, por años (con una sola distancia, su tarjeta de marca va a
+  todo el ancho y en horizontal) (la API puede ignorar el filtro: también se
   filtra por `eventTypeKey === 'race'` en `getRaces`); mejor marca de 5K, 10K, media y
   maratón con trofeo; etiquetas por distancia (maratón > media > 10K > 5K; maratón en blanco pleno, no en el rojo de
   alerta). El aviso del trofeo se cierra con Escape y, al final de una fila, se abre hacia la izquierda (`align="end"`).
   - Marcas por distancia (`categoryProgress`): la mejor, cuánto bajaste respecto a la mejor que tenías antes ("↑ 1:12
     menos que tu marca anterior (oct 2024)") o "Tu primera marca en esta distancia", y enlace a sus competiciones.
     Filtro de la tabla por distancia (`?distancia=5k|10k|media|maraton`).
-  - Tiempos y ritmos sobre el **tiempo total** (`elapsedDuration`, con pausas), como Strava.
+  - Tiempos y ritmos sobre el **tiempo total** (`elapsedDuration`, con pausas), como Strava. La nota del pie avisa de
+    que por eso el mejor 10K puede ser más lento que en Mejores marcas (mejor tramo dentro de cualquier carrera).
   - Cada carrera frente a tu forma, en palabras (`formVerdict`): "↑ por encima", "≈ en línea" (±1 de VDOT) o
     "↓ por debajo de tu forma", con el VDOT de la marca frente al VO2máx estimado de las 4 semanas previas debajo
     (no en trail ni ultra). El método va plegado en "Cómo se compara con tu forma".
@@ -489,8 +517,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - tipo de actividad (incluido "Correr" = carrera + trail + cinta) y hasta 4 años;
   - del 1 de enero a hoy: por mes, acumulado día a día con una línea en "hoy" (`dailyCumulative`, `xMarker`) y
     resumen por año. Qué se compara: km, tiempo o sesiones (`?metrica=`; sin distancia, solo tiempo y sesiones).
-  - Color fijo por año (el en curso siempre azul, el anterior naranja…). Con 4 años elegidos, el que pulsas entra y
-    sale el más antiguo de los demás; cambiar de tipo conserva los años. En "Todas" no hay FC media.
+  - Color fijo por año (el en curso siempre azul, el anterior naranja…). Los años son casillas (`FilterGroup multiple`)
+    porque se eligen varios. Con 4 años elegidos se avisa debajo: el que pulsas entra y sale el más antiguo de los
+    demás; cambiar de tipo conserva los años. En móvil el tipo del título baja a su línea. En "Todas" no hay FC media.
   - Veredicto arriba: el año en curso frente a cada año elegido en el mismo tramo ("↑ 18 % más que en 2025"), sin
     verde ni rojo (más o menos volumen no es bueno ni malo por sí solo; `pctVs`, `volumeDir` en `compare.ts`). La
     tabla compara el año en curso con el mismo tramo del anterior ("hasta el 29 de noviembre"), no con el año completo.
@@ -535,6 +564,13 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - `xMarker`: línea vertical en una categoría del eje x (p. ej. "hoy").
   - `timeAxis`: eje x de fechas reales (categorías ISO), para que la distancia entre puntos respete el tiempo.
   - `points` en una serie: puntos donde está el dato medido (cada rodaje o carrera) y no en la media que lo suaviza.
+  - **Estilo "cuaderno de laboratorio"** (opcional por serie): `highlightLast` en barras pinta la historia en gris y
+    solo la última categoría (hoy, anoche) en su color (sueño y pasos de Salud); `endLabel` en líneas escribe el
+    último valor al final de la línea (VFC y FC en reposo). Se prueba ahí antes de extenderlo. Con `highlightLabels`
+    la leyenda explica los dos tonos ("Anoche" / "Noches anteriores"; "Hoy" / "Días anteriores") y deja de alternar
+    series (ya no casa una a una).
+  - Los puntos sueltos tenues (`faint` + `line: false`, p. ej. cada carrera del VO2máx) van mucho más claros que su
+    media, para no confundirse con ella.
   - `line: false` en una serie: solo puntos, sin unirlos (medidas sueltas y ruidosas); se ven aunque el eje tenga más
     de 31 categorías (con más, las demás series no llevan puntos).
   - Con dedo, la leyenda no alterna series y `charts.ts` le quita el papel de botón (role, tabindex y etiqueta); con
@@ -560,7 +596,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Barra superior en dos filas: perfil arriba, secciones a todo el ancho debajo (el desplegable dice
     siempre "Actividades"). `scroll-padding-top` en `html` evita que tape los títulos al saltar a un ancla.
   - Páginas largas (Salud, Rendimiento): índice "Ir a" bajo el título (`PageIndex`), en móvil en una sola línea que se
-    desplaza de lado.
+    desplaza de lado y se desvanece en el borde derecho (pista de que sigue).
   - `StatCard` pinta pequeñas las unidades que van dentro del valor ("68 h 45 min").
   - Calendario anual: ocupa todo el ancho de la tarjeta (una columna fluida por semana, celdas cuadradas); si no cabe
     en una fila, se parte en dos medias filas (container query).
@@ -581,11 +617,23 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   medidas (`Geist Mono Fallback`, `Orbitron Fallback`, `VT323 Fallback` en `global.css`: `size-adjust` y
   `ascent/descent-override` medidos en los woff2), para que el texto no salte al llegar la definitiva. Si cambias
   una fuente, vuelve a medirlas.
+- **Errores** (`ErrorState`): qué ha fallado y qué hacer según el código (401, 429, 5xx), con "Reintentar" (la misma
+  página con sus filtros, `data-vista="keep"`) salvo si la key no vale. Un fallo parcial no tapa la página: lo
+  secundario va con `.catch` y su ausencia se dice en su sitio; si falla el periodo de Rendimiento, se recorta del
+  historial completo; si falla la salud diaria, Salud muestra el error con `what` y el estado de forma debajo.
+- **Foco de teclado**: `:focus-visible` con contorno en `--viz-1` para enlaces, botones y plegables (`global.css`, capa
+  base); los botones y selectores con `focus-visible:ring-*` propio lo mantienen.
 - **404**: `pages/404.astro` y la actividad no encontrada usan `NotFound` (código en LED y enlaces a las secciones).
-- **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → forma en Rendimiento, Edad física →
-  VO2máx en Rendimiento, minutos de intensidad → Actividades, Estado de forma → Recuperación en Salud, Volumen → Comparador,
+- **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → estado de forma (en la misma
+  página), estado de forma → Carga en Rendimiento y vuelta, Edad física → VO2máx en Rendimiento, minutos de intensidad →
+  Actividades, Volumen → Comparador,
   Mejores marcas ↔ Competiciones y Actividades ↔ Comparador con el mismo tipo.
 - **Menú de perfil sin key**: solo se pide la key; el perfil y los umbrales de la alerta aparecen al conectar.
+  "Eliminar key" se despliega y pide confirmar ("Sí, eliminar la key"); la foto de perfil, si no carga, se quita y
+  quedan las iniciales.
+- `RelatedLink`: la flecha va pegada a la última palabra con un espacio de no separación (nunca sola en otra línea).
+- Sin esquinas redondeadas (`rounded-lg`, `rounded-md`): el sistema es de 0 px; solo los puntos y avatares son
+  círculos (`rounded-full`).
 - **Navegación entre páginas**:
   - Fundido con `@view-transition` (desactivado con movimiento reducido).
   - Precarga con Speculation Rules en `Base.astro`: la navegación principal al pasar el ratón y el resto

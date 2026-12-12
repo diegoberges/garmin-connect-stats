@@ -95,7 +95,7 @@ textColor: "{colors.foreground}"
 
 Un cuaderno de laboratorio no adorna: anota la medida, la fórmula y el margen de error, y deja que el dato hable. Este panel trabaja igual. La base es la escala neutra de shadcn/ui en su versión oscura (casi negros y grises sin tinte), la letra es monoespaciada como la de un instrumento y el único color con significado es el del estado: verde, ámbar o rojo, siempre acompañado de texto. Las gráficas usan su propia paleta de cuatro tonos, validada sobre fondo oscuro.
 
-Sobre esa sobriedad hay un guiño de hardware ochentero contenido: títulos en Orbitron en mayúsculas, cifras grandes en una pantalla de LED (VT323), esquinas rectas, sombras duras desplazadas y, al fondo, una rejilla en perspectiva en el gris del borde. Encima, unas líneas de barrido de monitor CRT muy tenues. Nada de neones: el guiño vive en la forma y la tipografía, nunca en el color.
+Sobre esa sobriedad hay un guiño de hardware ochentero contenido: títulos en Orbitron en mayúsculas, cifras grandes en una pantalla de LED (VT323), esquinas rectas, sombras duras desplazadas y, al fondo, una rejilla en perspectiva en el gris del borde. Sobre ese fondo (nunca encima de las tarjetas ni de los datos), unas líneas de barrido de monitor CRT muy tenues. Nada de neones: el guiño vive en la forma y la tipografía, nunca en el color.
 
 El carácter es **preciso y tranquilo**. La densidad es alta pero ordenada: muchas cifras por pantalla, cada una con su etiqueta, su comparación y una línea que dice cuánta confianza merece.
 
@@ -281,7 +281,7 @@ La pieza que define el sistema. Tarjeta con borde izquierdo de 4 px en el color 
 - **Do** explicar en la tarjeta qué se compara y cuánta confianza merece, en tamaño Label y en grafito.
 - **Do** mantener las esquinas a 0 px y la sombra dura de 4 px en cualquier tarjeta nueva.
 - **Do** comprobar cada pantalla a 390 px y 1280 px.
-- **Do** fijar en el propio componente, con `<style>`, los colores críticos (trofeo, etiquetas de competición, calendario). El trofeo lleva también fijos su anillo de foco (`#60a5fa`) y el fondo de su etiqueta emergente (`#111827`), para que se vean igual sobre cualquier tarjeta.
+- **Do** fijar en el propio componente, con `<style>`, los colores críticos (trofeo, etiquetas de competición, calendario). El trofeo lleva también fijos su anillo de foco (`#60a5fa`) y el fondo neutro de su etiqueta emergente (`#18181b` con borde `#3f3f46`), para que se vean igual sobre cualquier tarjeta. El ámbar del trofeo (`#fbbf24`) es también el borde de las competiciones del calendario; la escala de minutos del calendario va de `#2c2c31` (sin actividad) a `#24508f`, `#2f6fc4`, `#4f97ea` y `#9cc6f5`; y las etiquetas de competición usan fondo translúcido y texto claro del mismo tono (verde `#86efac`, azul `#93c5fd`, naranja `#fdba74`; maratón en blanco pleno).
 
 ### Don't:
 
