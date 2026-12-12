@@ -83,6 +83,8 @@ export interface ActivityExtra {
   strideLengthCm?: number;
   /** ms */
   groundContactMs?: number;
+  /** % del contacto con el suelo en el pie izquierdo (50 = simétrico) */
+  groundContactBalanceLeft?: number;
   /** cm */
   verticalOscillationCm?: number;
   /** % */

@@ -136,6 +136,7 @@ export async function getActivity(
       steps: num(s.steps),
       strideLengthCm: num(s.strideLength),
       groundContactMs: num(s.groundContactTime),
+      groundContactBalanceLeft: num(s.groundContactBalanceLeft),
       verticalOscillationCm: num(s.verticalOscillation),
       verticalRatio: num(s.verticalRatio),
       respirationRate: num(s.avgRespirationRate),

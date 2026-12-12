@@ -221,6 +221,9 @@ const te = [
 const dynamics = [
   x?.strideLengthCm !== undefined ? ['Zancada', `${km(x.strideLengthCm / 100, 2)} m`] : null,
   x?.groundContactMs !== undefined ? ['Contacto con el suelo', `${int(x.groundContactMs)} ms`] : null,
+  x?.groundContactBalanceLeft !== undefined
+    ? ['Equilibrio izq./dcha.', `${km(x.groundContactBalanceLeft)} % / ${km(100 - x.groundContactBalanceLeft)} %`]
+    : null,
   x?.verticalOscillationCm !== undefined ? ['Oscilación vertical', `${km(x.verticalOscillationCm)} cm`] : null,
   x?.verticalRatio !== undefined ? ['Ratio vertical', `${km(x.verticalRatio)} %`] : null,
   x?.maxCadence !== undefined ? ['Cadencia máx', `${int(x.maxCadence)} pasos/min`] : null,
@@ -321,6 +324,43 @@ if (kind === 'foot' && series.filter((p) => p.cadence).length > 2) {
         },
       ],
       format: 'int',
+      height: 130,
+    },
+  });
+}
+// Dinámica de carrera (solo con banda o sensor compatible): cómo cambia la técnica con el cansancio
+if (kind === 'foot' && series.filter((p) => p.gct !== undefined).length > 2) {
+  charts.push({
+    title: 'Contacto con el suelo (ms)',
+    spec: {
+      type: 'line',
+      categories: xCats,
+      series: [
+        {
+          name: 'Contacto con el suelo',
+          data: smooth(series.map((p) => p.gct)).map((v) => (v === undefined ? null : Math.round(v))),
+          color: 2,
+        },
+      ],
+      format: 'int',
+      height: 130,
+    },
+  });
+}
+if (kind === 'foot' && series.filter((p) => p.vo !== undefined).length > 2) {
+  charts.push({
+    title: 'Oscilación vertical (cm)',
+    spec: {
+      type: 'line',
+      categories: xCats,
+      series: [
+        {
+          name: 'Oscilación vertical',
+          data: smooth(series.map((p) => p.vo)).map((v) => (v === undefined ? null : Math.round(v * 10) / 10)),
+          color: 1,
+        },
+      ],
+      format: 'dec1',
       height: 130,
     },
   });

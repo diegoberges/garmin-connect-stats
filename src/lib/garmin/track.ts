@@ -22,6 +22,10 @@ export interface SeriesPoint {
   cadence?: number;
   /** respiraciones/min (si el reloj las registra) */
   resp?: number;
+  /** tiempo de contacto con el suelo, ms (dinámica de carrera: banda o sensor compatible) */
+  gct?: number;
+  /** oscilación vertical, cm (dinámica de carrera) */
+  vo?: number;
 }
 
 export interface KmSplit {
@@ -71,6 +75,9 @@ interface Sample {
   alt?: number;
   cadence?: number;
   resp?: number;
+  gct?: number;
+  /** mm, como viene en el FIT */
+  vo?: number;
 }
 
 const SEMI_TO_DEG = 180 / 2 ** 31;
@@ -79,6 +86,7 @@ const SERIES_POINTS = 200;
 const TTL_MS = 60 * 60 * 1000; // una actividad terminada no cambia
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const positive = (v: number | undefined) => (v !== undefined && v > 0 ? v : undefined);
 
 /** Recorrido de la actividad, o undefined si el archivo no tiene datos utilizables. */
 export function getActivityTrack(client: GarminClient, id: number): Promise<ActivityTrack | undefined> {
@@ -157,6 +165,9 @@ function recordToSample(r: RecordMesg, t: number): Sample {
     alt: n(r.enhancedAltitude) ?? n(r.altitude),
     cadence: cadence === undefined ? undefined : cadence + (n(r.fractionalCadence) ?? 0),
     resp: n((r as { enhancedRespirationRate?: unknown }).enhancedRespirationRate),
+    // Parado, el reloj puede marcar 0: no es un contacto real
+    gct: positive(n(r.stanceTime)),
+    vo: positive(n(r.verticalOscillation)),
   };
 }
 
@@ -217,6 +228,8 @@ function buildSeries(samples: Sample[]): Pick<ActivityTrack, 'series' | 'xUnit'>
       alt: round(avg(g.map((s) => s.alt)), 1),
       cadence: round(avg(g.map((s) => s.cadence))),
       resp: round(avg(g.map((s) => s.resp))),
+      gct: round(avg(g.map((s) => s.gct))),
+      vo: round(avg(g.map((s) => (s.vo === undefined ? undefined : s.vo / 10))), 1),
     });
     prev = end;
   }
