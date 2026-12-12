@@ -81,6 +81,8 @@ export async function withDiskMock(
   url: string,
   live: () => Promise<Response>,
   refresh = false,
+  /** Epoch ms: lo grabado antes no vale (el usuario pidió volver a revisar las actividades). */
+  since?: number,
 ): Promise<Response> {
   const day = isoDate();
   const userDir = `${ROOT}/${keyHash.slice(0, 16)}`;
@@ -89,7 +91,8 @@ export async function withDiskMock(
 
   if (!refresh) {
     const saved = await readFile(file, 'utf8').catch(() => undefined);
-    if (saved) return toResponse(JSON.parse(saved) as Recorded);
+    const rec = saved ? (JSON.parse(saved) as Recorded) : undefined;
+    if (rec && !(since !== undefined && Date.parse(rec.savedAt) < since)) return toResponse(rec);
   }
 
   let job = pending.get(file);

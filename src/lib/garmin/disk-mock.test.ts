@@ -34,6 +34,18 @@ describe('withDiskMock', () => {
     expect(live).toHaveBeenCalledTimes(1);
   });
 
+  it('tras «volver a revisar», lo grabado antes de esa hora se pide de nuevo; lo posterior se reutiliza', async () => {
+    const live = vi.fn(async () => json({ n: live.mock.calls.length }));
+    await withDiskMock('k'.repeat(64), 'https://x/acts', live);
+    const since = Date.now() + 1;
+    await new Promise((r) => setTimeout(r, 5));
+    const again = await withDiskMock('k'.repeat(64), 'https://x/acts', live, false, since);
+    expect(live).toHaveBeenCalledTimes(2);
+    expect(await again.json()).toEqual({ n: 2 });
+    await withDiskMock('k'.repeat(64), 'https://x/acts', live, false, since);
+    expect(live).toHaveBeenCalledTimes(2);
+  });
+
   it('agrupa las peticiones simultáneas de la misma URL', async () => {
     const live = vi.fn(async () => json([1, 2]));
     const res = await Promise.all([1, 2, 3].map(() => withDiskMock('k'.repeat(64), 'https://x/b', live)));

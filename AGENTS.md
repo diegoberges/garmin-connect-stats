@@ -155,6 +155,7 @@ src/
     calidad.astro             # calidad de datos de todo el historial
     404.astro                 # página de error 404 con NotFound
     api/ajustes.ts            # POST de los formularios del perfil (key, sexo, altura y umbrales de alerta)
+    api/refrescar.ts          # POST «Volver a revisar»: caducar la caché de actividades (cookie gcs_refresco)
     dev/capture.ts            # SOLO DEV: guarda respuestas reales en .data/raw/
   components/                 # StatCard, ChartCard, DataTable, ActivityTable, Pagination, RangeSelector, FilterGroup,
                               # Collapsible, PageIndex, RelatedLink, YearCalendar, ProfileMenu, RouteMap,
@@ -164,6 +165,7 @@ src/
       index.ts                # clientFor(locals) y reexportaciones públicas del módulo
       auth.ts                 # API key → access token (24 h), caché por hash de key
       token-cookie.ts         # token en cookie cifrada (gcs_token) y ensureToken para el middleware
+      refresh.ts              # «Volver a revisar»: qué caché de actividades caduca y cookie gcs_refresco
       client.ts               # cliente openapi-fetch: auth, caché TTL, reintento 401, memo
       disk-mock.ts            # SOLO DEV: caché diaria en .data/mock/ para no agotar la API al refrescar
       schema.d.ts             # GENERADO desde la spec, no editar a mano
@@ -235,6 +237,10 @@ biome.json                    # formato y reglas de lint (incl. .astro completo)
     - FIT procesado: 1 h.
     - Historial de carreras, de actividades y competiciones: 6 h.
   - Máximo 30 entradas en `memo`.
+  - **Volver a revisar las actividades** (`lib/garmin/refresh.ts`): el botón de Calidad hace POST a `/api/refrescar`, que
+    guarda la hora en la cookie `gcs_refresco` (como mucho una vez por minuto). Lo cacheado de actividades antes de esa
+    hora (JSON de `/activitylist-service/` y `/activity-service/`, memos `all-activities`, `all-runs` y `races`, y el
+    mock en disco) deja de valer. Va en cookie porque en Vercel hay varias instancias. La salud y los FIT no se tocan.
 - **Rangos de fechas**: la salud diaria se pide en bloques de 28 días. El historial completo
   empieza en `2000-01-01` y se pagina de 100 en 100.
 - **El GPS y las series por segundo solo están en el FIT**:
@@ -477,6 +483,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     deporte (familia; en "otros", el mismo tipo), < 5 min entre inicios y distancia ±5 % o, sin distancia (fuerza), duración ±10 %. Los umbrales, en "Cómo se detecta"
     (exportados desde `data-quality.ts`). Resumen "N avisos en M actividades de T".
   - Un tipo en la URL sin avisos se mantiene con "· 0" y dice "está todo revisado".
+  - Botón «Volver a revisar» arriba: tras borrar o corregir actividades en Garmin Connect, las pide de nuevo (ver
+    "Volver a revisar las actividades" en Cachés), con la hora de la última revisión y el aviso del resultado.
 - `/comparador`:
   - tipo de actividad (incluido "Correr" = carrera + trail + cinta) y hasta 4 años;
   - del 1 de enero a hoy: por mes, acumulado día a día con una línea en "hoy" (`dailyCumulative`, `xMarker`) y
