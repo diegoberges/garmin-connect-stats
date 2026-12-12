@@ -6,7 +6,7 @@ import type { APIRoute, AstroCookies } from 'astro';
 import { clearSettings, secretConfigured, writeSettings, type UserSettings } from '../../lib/settings';
 import { forgetToken, getToken, GarminAuthError } from '../../lib/garmin/auth';
 import { clearTokenCookie, writeTokenCookie } from '../../lib/garmin/token-cookie';
-import { setFlash, type Flash } from '../../lib/flash';
+import { safeRedirectPath as safePath, setFlash, type Flash } from '../../lib/flash';
 import { THRESHOLD_LIMITS, type AlertThresholds } from '../../lib/sleep-alert';
 
 /** Campo de texto del formulario (un archivo u otro tipo cuenta como vacío). */
@@ -14,9 +14,6 @@ const textField = (form: FormData, name: string) => {
   const v = form.get(name);
   return typeof v === 'string' ? v : '';
 };
-
-/** Solo rutas internas, para no convertir el formulario en una redirección abierta. */
-const safePath = (v: unknown) => (typeof v === 'string' && /^\/(?![/\\])/.test(v) ? v : '/');
 
 interface Ctx {
   form: FormData;

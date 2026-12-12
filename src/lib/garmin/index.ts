@@ -5,7 +5,7 @@ import { createFixtureClient, fixturesEnabled } from './fixtures';
 export function clientFor(locals: App.Locals): GarminClient | undefined {
   if (fixturesEnabled()) return createFixtureClient();
   const key = locals.settings.garminApiKey;
-  return key ? createGarminClient(key) : undefined;
+  return key ? createGarminClient(key, { activitiesSince: locals.activitiesSince }) : undefined;
 }
 
 export * from './running';

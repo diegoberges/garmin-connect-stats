@@ -23,3 +23,6 @@ export function takeFlash(cookies: AstroCookies): Flash | undefined {
     return undefined;
   }
 }
+
+/** Solo rutas internas, para no convertir un formulario en una redirección abierta. */
+export const safeRedirectPath = (v: unknown) => (typeof v === 'string' && /^\/(?![/\\])/.test(v) ? v : '/');

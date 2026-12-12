@@ -75,6 +75,54 @@ describe('memoFor', () => {
   });
 });
 
+describe('volver a revisar las actividades (activitiesSince)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('memo: descarta lo de actividades calculado antes de la hora pedida, pero no el resto', async () => {
+    const oldMemo = memoFor('scope-since');
+    const acts = vi.fn().mockResolvedValue('acts');
+    const heart = vi.fn().mockResolvedValue('heart');
+    await oldMemo('all-activities', 60_000, acts);
+    await oldMemo('heart:a:b', 60_000, heart);
+    const since = Date.now() + 1;
+    await new Promise((r) => setTimeout(r, 5));
+    const newMemo = memoFor('scope-since', false, since);
+    await newMemo('all-activities', 60_000, acts);
+    await newMemo('heart:a:b', 60_000, heart);
+    expect(acts).toHaveBeenCalledTimes(2);
+    expect(heart).toHaveBeenCalledTimes(1);
+    // Lo recalculado ya es posterior: se reutiliza
+    await newMemo('all-activities', 60_000, acts);
+    expect(acts).toHaveBeenCalledTimes(2);
+  });
+
+  it('JSON: vuelve a pedir los listados de actividades guardados antes, no la salud', async () => {
+    const dataCalls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/personal-api-key/token')) {
+        return new Response(JSON.stringify({ access_token: 'tok-since', expires_in: 3600 }), { status: 200 });
+      }
+      dataCalls.push(new URL(url).pathname);
+      return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const get = (client: ReturnType<typeof createGarminClient>) =>
+      Promise.all([
+        client.GET('/activitylist-service/activities/search/activities', { params: { query: { start: 0 } } }),
+        client.GET('/userprofile-service/userprofile/settings', {}),
+      ]);
+    await get(createGarminClient('client-key-since'));
+    expect(dataCalls).toHaveLength(2);
+    const since = Date.now() + 1;
+    await new Promise((r) => setTimeout(r, 5));
+    await get(createGarminClient('client-key-since', { activitiesSince: since }));
+    expect(dataCalls).toHaveLength(3);
+    expect(dataCalls[2]).toContain('/activitylist-service/');
+  });
+});
+
 describe('unwrap', () => {
   it('devuelve data si ok, y lanza GarminApiError en 429 o error genérico', async () => {
     expect(await unwrap(Promise.resolve({ data: { a: 1 }, response: new Response(null, { status: 200 }) }))).toEqual({

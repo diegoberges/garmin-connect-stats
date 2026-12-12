@@ -11,6 +11,7 @@ import FilterGroup from '../components/FilterGroup.astro';
 import Pagination from '../components/Pagination.astro';
 import { clientFor, getAllActivities, type Activity } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
+import { REFRESH_COOLDOWN_MS } from '../lib/garmin/refresh';
 import {
   dataIssues,
   DUP_DISTANCE,
@@ -65,6 +66,12 @@ const kindItems = [
 const time = (a: Activity) => a.startLocal.slice(11, 16);
 const issuesWord = (n: number) => `${n} ${n === 1 ? 'aviso' : 'avisos'}`;
 const affected = new Set(issues.map((i) => i.activity.id)).size;
+// Última vez que se pidió volver a revisar las actividades (cookie gcs_refresco) y aviso del botón, si lo hay
+const since = Astro.locals.activitiesSince;
+const sinceText = since
+  ? `${isoDate(new Date(since)) === today ? 'hoy' : shortDate(isoDate(new Date(since)))} a las ${new Date(since).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' })}`
+  : undefined;
+const flash = Astro.locals.flash;
 ---
 
 <Base title="Calidad de datos">
@@ -89,11 +96,44 @@ const affected = new Set(issues.map((i) => i.activity.id)).size;
         <b class="text-foreground">FC imposible</b>: máxima por encima de {MAX_HR} ppm o media mayor que la máxima.
       </li>
       <li>
-        Tras corregir algo en Garmin, el aviso puede tardar unas horas en irse: el historial se guarda en memoria hasta
-        6 h.
+        El historial se guarda en memoria hasta 6 h. Tras borrar o corregir algo en Garmin, pulsa «Volver a revisar»
+        para pedir de nuevo tus actividades (como mucho una vez por minuto).
       </li>
     </ul>
   </Collapsible>
+
+  {client && (
+    <form
+      method="post"
+      action="/api/refrescar"
+      data-loading="Pidiendo de nuevo tus actividades a Garmin…"
+      class:list={[card, 'mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4']}
+    >
+      <input type="hidden" name="redirect" value="/calidad">
+      <div class="min-w-0 text-sm">
+        <p>¿Has borrado o corregido actividades en Garmin Connect?</p>
+        <p class="text-xs text-muted-foreground">
+          {sinceText ? `Última revisión: ${sinceText}. ` : ''}Se vuelven a pedir todas tus actividades (unos segundos);
+          la salud diaria no cambia.
+        </p>
+        {flash && (
+          <p
+            class:list={['mt-1 text-xs font-medium', flash.type === 'success' ? 'text-green-400' : 'text-amber-300']}
+            role={flash.type === 'success' ? 'status' : 'alert'}
+          >
+            {flash.text}
+          </p>
+        )}
+      </div>
+      <button
+        type="submit"
+        class="shrink-0 rounded-lg px-4 py-2 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-10"
+        title={`Como mucho una vez cada ${REFRESH_COOLDOWN_MS / 1000} s`}
+      >
+        Volver a revisar
+      </button>
+    </form>
+  )}
 
   {!client ? (
     <ConnectPrompt />
