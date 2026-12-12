@@ -129,7 +129,7 @@ describe('calidad de datos: duplicadas sin distancia (fuerza)', () => {
 
 describe('calidad de datos: detalle con la medida y el umbral', () => {
   it('cada aviso dice la medida frente a su umbral', async () => {
-    const { dataIssues, ISSUE_ACTIONS, garminActivityUrl } = await import('./data-quality');
+    const { dataIssues, ISSUE_ACTIONS, ISSUE_STEPS, garminActivityUrl } = await import('./data-quality');
     const base = { name: 'x', typeKey: 'running', durationS: 3000, hrZonesS: [], bestEfforts: {}, isPr: false };
     const acts = [
       {
@@ -157,6 +157,9 @@ describe('calidad de datos: detalle con la medida y el umbral', () => {
     expect(issues.find((i) => i.kind === 'hr')!.detail).toContain('límite: 220 ppm');
     expect(issues.find((i) => i.kind === 'gps')!.detail).toMatch(/^0 km en 30,0 min .*umbral: 10 min/);
     expect(ISSUE_ACTIONS.duplicate).toMatch(/Borra una/);
+    expect(ISSUE_ACTIONS.hr).toMatch(/no deja quitar solo la FC/);
+    for (const steps of Object.values(ISSUE_STEPS)) expect(steps.at(-1)).toMatch(/Volver a revisar/);
+    expect(ISSUE_STEPS.hr.join(' ')).toMatch(/Recortar actividad/);
     expect(garminActivityUrl(7)).toBe('https://connect.garmin.com/modern/activity/7');
   });
 });

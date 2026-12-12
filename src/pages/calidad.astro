@@ -20,6 +20,7 @@ import {
   garminActivityUrl,
   ISSUE_ACTIONS,
   ISSUE_LABELS,
+  ISSUE_STEPS,
   MAX_HR,
   MAX_KMH,
   ZERO_DISTANCE_MIN,
@@ -252,6 +253,16 @@ const flash = Astro.locals.flash;
                         </a>
                       )}
                     </p>
+                    <details class="mt-1 text-xs">
+                      <summary class="w-fit cursor-pointer select-none text-muted-foreground hover:text-foreground pointer-coarse:py-2.5">
+                        Cómo hacerlo en Garmin Connect
+                      </summary>
+                      <ol class="mt-1 max-w-[80ch] list-decimal space-y-1 pl-5 text-muted-foreground">
+                        {ISSUE_STEPS[i.kind].map((step) => (
+                          <li>{step}</li>
+                        ))}
+                      </ol>
+                    </details>
                   </td>
                 </tr>
               ))}
