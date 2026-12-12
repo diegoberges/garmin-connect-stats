@@ -8,8 +8,13 @@
 interface Props {
   route: [number, number][];
   style?: 'street' | 'topo';
+  /**
+   * Posición de cada punto de un grupo de gráficas (mismo orden que sus categorías): al pasar el cursor
+   * por ellas, el mapa marca dónde estabas.
+   */
+  cursor?: { group: string; points: ([number, number] | null)[] };
 }
-const { route, style = 'street' } = Astro.props;
+const { route, style = 'street', cursor } = Astro.props;
 ---
 
 <section class="flex h-full flex-col overflow-hidden border border-border bg-card text-card-foreground">
@@ -29,6 +34,7 @@ const { route, style = 'street' } = Astro.props;
     data-route-map
     data-route={JSON.stringify(route)}
     data-style={style}
+    data-cursor={cursor ? JSON.stringify(cursor) : undefined}
     class="route-map h-56 w-full sm:h-96 lg:h-auto lg:min-h-96 lg:flex-1"
     role="group"
     aria-label={style === 'topo' ? 'Mapa topográfico del recorrido' : 'Mapa del recorrido'}
@@ -38,6 +44,7 @@ const { route, style = 'street' } = Astro.props;
 <script>
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
+  import { CHART_CURSOR_EVENT, type ChartCursorDetail } from '../scripts/chart-options';
 
   const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const TILES = {
@@ -49,6 +56,33 @@ const { route, style = 'street' } = Astro.props;
     },
   } as const;
   const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  /** Marca en el mapa el punto bajo el cursor de las gráficas de la actividad (y lo quita al salir). */
+  function followChartCursor(map: L.Map, el: HTMLElement) {
+    const cursor = el.dataset.cursor
+      ? (JSON.parse(el.dataset.cursor) as { group: string; points: ([number, number] | null)[] })
+      : undefined;
+    if (!cursor?.points.some(Boolean)) return;
+    const marker = L.circleMarker([0, 0], {
+      radius: 7,
+      color: '#fff',
+      weight: 2,
+      fillColor: css('--viz-1'),
+      fillOpacity: 1,
+      interactive: false,
+    });
+    document.addEventListener(CHART_CURSOR_EVENT, (e) => {
+      const { group, index } = (e as CustomEvent<ChartCursorDetail>).detail;
+      if (group !== cursor.group) return;
+      const p = cursor.points[index];
+      if (!p) {
+        marker.remove();
+        return;
+      }
+      marker.setLatLng(p);
+      if (!map.hasLayer(marker)) marker.addTo(map);
+    });
+  }
 
   for (const el of document.querySelectorAll<HTMLElement>('[data-route-map]')) {
     const route = JSON.parse(el.dataset.route ?? '[]') as [number, number][];
@@ -66,6 +100,7 @@ const { route, style = 'street' } = Astro.props;
     dot(route[0], '#22c55e');
     dot(route[route.length - 1], '#ef4444');
     map.fitBounds(line.getBounds(), { padding: [20, 20] });
+    followChartCursor(map, el);
 
     // La rueda solo hace zoom tras un clic en el mapa, para no atrapar el scroll de la página
     map.once('click', () => {

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChartSpec } from '../lib/chart-spec';
-import { buildOptions, fmt, type ChartEnv } from './chart-options';
+import { buildOptions, CHART_CURSOR_EVENT, type ChartCursorDetail, fmt, type ChartEnv } from './chart-options';
 
 const env: ChartEnv = { css: (n) => `var(${n})`, width: 900, viewportWidth: 1280 };
 const cats = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
@@ -122,5 +122,44 @@ describe('buildOptions', () => {
     };
     expect(buildOptions(spec, { ...env, width: 900 }).xaxis?.tickAmount).toBe(8);
     expect(buildOptions(spec, { ...env, width: 300 }).xaxis?.tickAmount).toBe(3);
+  });
+});
+
+describe('cursor del grupo', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('las gráficas de un grupo avisan del punto bajo el cursor y de la salida (-1); sin grupo, nada', () => {
+    const sent: ChartCursorDetail[] = [];
+    vi.stubGlobal('document', {
+      dispatchEvent: (e: CustomEvent<ChartCursorDetail>) => {
+        expect(e.type).toBe(CHART_CURSOR_EVENT);
+        sent.push(e.detail);
+        return true;
+      },
+    });
+    const base: ChartSpec = {
+      type: 'line',
+      categories: cats(3),
+      series: [{ name: 'A', data: [1, 2, 3] }],
+      format: 'int',
+    };
+    expect(buildOptions(base, env).chart?.events).toBeUndefined();
+    type Handler = (e: unknown, chart: unknown, opts?: { dataPointIndex?: number | string }) => void;
+    const events = buildOptions({ ...base, group: 'actividad' }, env).chart!.events as {
+      mouseMove: Handler;
+      mouseLeave: Handler;
+    };
+    events.mouseMove(null, null, { dataPointIndex: 2 });
+    events.mouseMove(null, null, { dataPointIndex: '1' });
+    events.mouseMove(null, null, {});
+    events.mouseLeave(null, null);
+    expect(sent).toEqual([
+      { group: 'actividad', index: 2 },
+      { group: 'actividad', index: 1 },
+      { group: 'actividad', index: -1 },
+      { group: 'actividad', index: -1 },
+    ]);
   });
 });

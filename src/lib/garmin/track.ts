@@ -26,6 +26,8 @@ export interface SeriesPoint {
   gct?: number;
   /** oscilación vertical, cm (dinámica de carrera) */
   vo?: number;
+  /** [lat, lon] al final del tramo, para marcar en el mapa el punto bajo el cursor de las gráficas */
+  pos?: [number, number];
 }
 
 export interface KmSplit {
@@ -84,13 +86,18 @@ const SEMI_TO_DEG = 180 / 2 ** 31;
 const ROUTE_POINTS = 800;
 const SERIES_POINTS = 200;
 const TTL_MS = 60 * 60 * 1000; // una actividad terminada no cambia
+/**
+ * Versión del procesado: súbela al cambiar lo que sale de `parseActivityFile`, para que la caché en memoria
+ * (que en desarrollo sobrevive a los cambios de código) no sirva recorridos calculados con la versión anterior.
+ */
+const TRACK_VERSION = 2;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const positive = (v: number | undefined) => (v !== undefined && v > 0 ? v : undefined);
 
 /** Recorrido de la actividad, o undefined si el archivo no tiene datos utilizables. */
 export function getActivityTrack(client: GarminClient, id: number): Promise<ActivityTrack | undefined> {
-  return client.memo(`track:${id}`, TTL_MS, async () => {
+  return client.memo(`track:v${TRACK_VERSION}:${id}`, TTL_MS, async () => {
     const { data, response } = await client.GET('/download-service/files/activity/{activityId}', {
       params: { path: { activityId: id } },
       parseAs: 'arrayBuffer',
@@ -230,10 +237,17 @@ function buildSeries(samples: Sample[]): Pick<ActivityTrack, 'series' | 'xUnit'>
       resp: round(avg(g.map((s) => s.resp))),
       gct: round(avg(g.map((s) => s.gct))),
       vo: round(avg(g.map((s) => (s.vo === undefined ? undefined : s.vo / 10))), 1),
+      pos: lastPosition(g),
     });
     prev = end;
   }
   return { series, xUnit: byDistance ? 'km' : 'min' };
+}
+
+/** Última posición GPS válida de un tramo (ni ausente ni 0,0), redondeada a ~1 m. */
+function lastPosition(g: Sample[]): [number, number] | undefined {
+  const s = g.findLast((x) => x.lat !== undefined && x.lon !== undefined && (x.lat !== 0 || x.lon !== 0));
+  return s ? [round(s.lat, 5)!, round(s.lon, 5)!] : undefined;
 }
 
 const round = (v: number | undefined, digits = 0) =>

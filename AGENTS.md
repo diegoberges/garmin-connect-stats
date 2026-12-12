@@ -442,7 +442,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - ritmo (y GAP), FC, altitud, cadencia, contacto con el suelo y oscilación vertical (dinámica de carrera, solo con banda o
     sensor compatible) y respiración con el cursor y el **zoom** sincronizados; su "Ver datos" es una tabla por km (o cada 5 min) con la
     media de cada serie (`bucketTable` en `chart-table.ts`)
-    (arrastrar en una amplía todas; los botones solo en la primera);
+    (arrastrar en una amplía todas; los botones solo en la primera); al pasar el cursor, el mapa marca ese punto del
+    recorrido (las gráficas con `group` emiten `chart-cursor` con el índice, y `RouteMap` lo sigue con su prop `cursor`);
   - parciales por km con GAP (si hay desnivel) y diferencia con la media de los km completos;
   - zonas de FC (las de Garmin en esa fecha) y **zonas de ritmo** con el GAP y los ritmos de Daniels del
     VDOT de los 180 días previos a la actividad (así quedan versionadas por fecha);
