@@ -292,11 +292,12 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
         </div>
       )}
       {races && races.length > 0 && (
-        <div class="text-xs text-muted-foreground">
+        <div class="max-w-[80ch] text-xs text-muted-foreground">
           <p>
-            Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava). Las etiquetas 5K, 10K, Media y
-            Maratón solo van en carreras de asfalto dentro de su rango (p. ej. 10K: 9,6–10,6 km); el resto, sin etiqueta
-            ni marca.
+            Tiempos y ritmos sobre el tiempo total, con las pausas (como en Strava). Por eso tu mejor 10K aquí puede ser
+            más lento que en las Mejores marcas de Rendimiento, que toman el mejor tramo dentro de cualquier carrera.
+            Las etiquetas 5K, 10K, Media y Maratón solo van en carreras de asfalto dentro de su rango (p. ej. 10K:
+            9,6–10,6 km); el resto, sin etiqueta ni marca.
           </p>
           {!everything && <p class="mt-1">Sin el historial completo no se puede comparar cada carrera con tu forma.</p>}
           {[...analysis.values()].some((a) => a.diff !== undefined) && (

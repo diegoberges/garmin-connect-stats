@@ -68,7 +68,12 @@ if (client) {
   try {
     const from = addDays(today, -(FETCH_DAYS - 1));
     [all, fitness, acts, hrRef, weights, heart] = await Promise.all([
-      getDailyHealth(client, from, today),
+      // Si la salud diaria falla, la página dice el error pero sigue mostrando el estado de forma (sale de las
+      // actividades): un fallo parcial no se come toda la página
+      getDailyHealth(client, from, today).catch((err) => {
+        error = err;
+        return [];
+      }),
       getFitnessAge(client).catch(() => undefined),
       // Estado de forma de hoy y frescura de la disposición: todo el historial (memo de 6 h); si falla, lo
       // reciente; si también falla, la página se muestra sin ellas
@@ -116,19 +121,7 @@ const STATE_TEXT = {
   },
 } as const;
 /** "Respiración nocturna" → "respiración nocturna" (sin el paréntesis final, si lo hay) */
-const signalName = (label: string) => label.replace(/\s*\(.*\)$/, '').replace(/^./, (c) => c.toLowerCase());
-const offSignal = status.signals.find((x) => x.state === 'warn');
-// Con una sola señal fuera, el estado sigue siendo normal, pero se dice cuál: "ninguna" sería falso.
-const state =
-  status.state === 'normal' && status.warns === 1 && offSignal
-    ? {
-        ...STATE_TEXT.normal,
-        title: `En tu rango, salvo ${signalName(offSignal.label)}`,
-        // Borde ámbar como la señal: un borde verde junto a «Fuera de rango» se leía contradictorio
-        tone: 'warn' as const,
-        text: 'Una sola señal fuera de lo habitual no basta para cambiar el plan; si mañana se suma otra, conviene un día más suave.',
-      }
-    : STATE_TEXT[status.state];
+const signalName = (label: string) => lowerLabel(label.replace(/\s*\(.*\)$/, ''));
 const DOT: Record<SignalState, string> = {
   ok: 'bg-green-500',
   warn: 'bg-amber-500',
@@ -172,6 +165,35 @@ const readyDate =
 const ready = readiness(all, readyDate, tsb, settingsTarget ? settingsTarget * 3600 : undefined);
 // Lo que tira hacia abajo de la disposición: se dice fuera del desglose plegado
 const lowParts = ready?.parts.filter((x) => x.z < -1) ?? [];
+/** "Sueño de anoche" → "sueño de anoche"; las siglas (VFC, FC) se quedan como están */
+const lowerLabel = (l: string) => (/^[A-Z]{2}/.test(l) ? l : l.charAt(0).toLowerCase() + l.slice(1));
+const offSignal = status.signals.find((x) => x.state === 'warn');
+// Con una sola señal fuera, el estado sigue siendo normal, pero se dice cuál: "ninguna" sería falso.
+// Si ninguna señal se sale pero algo de anoche baja la disposición (casi siempre el sueño), el veredicto lo nombra
+// y el borde va en ámbar: «Todo dentro de tu rango» en verde junto a «baja por sueño» se leía contradictorio.
+function lowVerdict(allInRange: boolean) {
+  if (!allInRange || lowParts.length === 0) return STATE_TEXT[status.state];
+  const onlySleep = lowParts.every((x) => x.key === 'sleep');
+  return {
+    title: onlySleep
+      ? 'En tu rango, pero dormiste poco'
+      : `En tu rango, salvo ${lowParts.map((x) => lowerLabel(x.label)).join(' y ')}`,
+    text: onlySleep
+      ? 'Las señales de varios días están en tu rango; la noche corta resta a la disposición de hoy. Si se repite, conviene un día más suave.'
+      : 'Las señales de varios días están en tu rango, pero lo de anoche resta a la disposición de hoy.',
+    tone: 'warn' as const,
+  };
+}
+const state =
+  status.state === 'normal' && status.warns === 1 && offSignal
+    ? {
+        ...STATE_TEXT.normal,
+        title: `En tu rango, salvo ${signalName(offSignal.label)}`,
+        // Borde ámbar como la señal: un borde verde junto a «Fuera de rango» se leía contradictorio
+        tone: 'warn' as const,
+        text: 'Una sola señal fuera de lo habitual no basta para cambiar el plan; si mañana se suma otra, conviene un día más suave.',
+      }
+    : lowVerdict(status.state === 'normal' && status.warns === 0);
 const PART_VALUE: Record<string, (v: number) => string> = {
   hrv: (x) => `${Math.round(x)} ms`,
   rhr: (x) => `${Math.round(x)} ppm`,
@@ -220,7 +242,15 @@ const alertByDate = new Map(alerts.map((a) => [a.date, a]));
 const sleepOf = (level?: AlertLevel) =>
   view.map((d) => (alertByDate.get(d.date)?.level === level ? v(d.sleepS) : null));
 // Estilo «cuaderno de laboratorio»: las noches anteriores en gris y anoche en color
-const sleepSeries: ChartSeries[] = [{ name: 'Sueño', data: sleepOf(undefined), color: 1, highlightLast: true }];
+const sleepSeries: ChartSeries[] = [
+  {
+    name: 'Sueño',
+    data: sleepOf(undefined),
+    color: 1,
+    highlightLast: true,
+    highlightLabels: ['Anoche', 'Noches anteriores'],
+  },
+];
 if (alerts.some((a) => a.level === 'warning')) {
   sleepSeries.push({ name: 'Alerta de fatiga · aviso', data: sleepOf('warning'), color: 4 });
 }
@@ -286,7 +316,15 @@ const steps30 = stepsOf(view);
 const stepsSpec: ChartSpec = {
   type: 'bar',
   categories: cats,
-  series: [{ name: 'Pasos', data: view.map((d) => v(d.steps)), color: 1, highlightLast: true }],
+  series: [
+    {
+      name: 'Pasos',
+      data: view.map((d) => v(d.steps)),
+      color: 1,
+      highlightLast: true,
+      highlightLabels: ['Hoy', 'Días anteriores'],
+    },
+  ],
   format: 'int',
   reference: { value: target, label: `Meta ${int(target)}` },
 };
@@ -456,7 +494,10 @@ const TONE = {
   {!client ? (
     <ConnectPrompt />
   ) : error ? (
-    <ErrorState error={error} />
+    <div class="space-y-8">
+      <ErrorState error={error} what="tu salud diaria" />
+      {form && <FormStatusCard status={form} />}
+    </div>
   ) : (
     <div class="space-y-8">
       {/* ---------- Hoy ---------- */}
@@ -529,8 +570,8 @@ const TONE = {
                   {readinessLabel(ready.score)}
                   {lowParts.length > 0 && (
                     <span class="text-amber-300">
-                      , pero baja por{' '}
-                      {lowParts.map((x) => `${x.label.toLowerCase()} (${PART_VALUE[x.key](x.value)})`).join(', ')}
+                      ; le resta{' '}
+                      {lowParts.map((x) => `${lowerLabel(x.label)} (${PART_VALUE[x.key](x.value)})`).join(', ')}
                     </span>
                   )}
                 </p>
@@ -817,20 +858,28 @@ const TONE = {
                 </RelatedLink>
               </div>
               {fitness.levers.length > 0 && (
-                <ul class="divide-y text-sm divide-border lg:self-center">
-                  {fitness.levers.map((l) => (
-                    <li class="flex items-baseline justify-between gap-3 py-2">
-                      <span>
-                        {l.label}
-                        {l.stale && <span class="ml-1 text-xs text-muted-foreground">(dato antiguo)</span>}
-                      </span>
-                      <span class="text-right whitespace-nowrap tabular-nums">
-                        <span class="font-semibold">{l.value !== undefined ? leverFmt(l.value) : '—'}</span>
-                        {l.target !== undefined && <span class="text-muted-foreground"> → {leverFmt(l.target)}</span>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <div class="lg:self-center">
+                  <ul class="divide-y text-sm divide-border">
+                    {fitness.levers.map((l) => (
+                      <li class="flex items-baseline justify-between gap-3 py-2">
+                        <span>
+                          {l.label}
+                          {l.stale && <span class="ml-1 text-xs text-muted-foreground">(dato antiguo)</span>}
+                        </span>
+                        <span class="text-right whitespace-nowrap tabular-nums">
+                          <span class="font-semibold">{l.value !== undefined ? leverFmt(l.value) : '—'}</span>
+                          {l.target !== undefined && (
+                            <span class="text-muted-foreground"> · meta {leverFmt(l.target)}</span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    Son los valores con los que Garmin calcula tu edad física, no los de hoy: la FC en reposo puede no
+                    coincidir con la de la tarjeta Hoy, que es la del último día.
+                  </p>
+                </div>
               )}
             </section>
           )}

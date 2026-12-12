@@ -24,7 +24,8 @@ import {
   weeklyLoad,
   type WeekLoad,
 } from './load';
-import { km } from './format';
+import { int, km } from './format';
+import { pctChange } from './progress';
 
 export interface FormStatus {
   /** Serie diaria del modelo de hoy (365 días más el calentamiento) */
@@ -32,8 +33,12 @@ export interface FormStatus {
   now?: PmcPoint;
   /** Zona de la frescura; sin ella, el modelo aún está calibrando */
   zone?: { zone: FormZone; label: string; text: string };
-  /** Cambio de la forma física en 7 días */
+  /** Cambio de la forma física en 7 días (puntos) */
   fitnessChange7?: number;
+  /** Cambio de la forma física frente a hace 6 semanas (%, redondeado), el mismo de «¿Estás mejorando?» */
+  fitnessChange42Pct?: number;
+  /** Forma física de hace 6 semanas */
+  fitnessBefore42?: number;
   ratio?: number;
   ratioZone?: { zone: AcwrZone; label: string };
   ramp?: number;
@@ -45,6 +50,27 @@ export interface FormStatus {
   strengthPerWeek: number;
   /** Indicadores que piden atención, en texto, para decirlos fuera del plegable */
   warnings: string[];
+}
+
+const roundOrUndef = (x: number | undefined) => (x === undefined ? undefined : Math.round(x));
+const signedNum = (x: number, digits: number) => `${x >= 0 ? '+' : '−'}${km(Math.abs(x), digits)}`;
+
+/**
+ * Cambio de la forma física frente a hace 6 semanas, en texto. Más de +200 % (partías de casi cero) se lee mejor
+ * con el valor de partida que con un porcentaje enorme. Lo usan Salud y «¿Estás mejorando?», para que digan lo mismo.
+ */
+export function fitnessChangeText(pct: number | undefined, before: number | undefined): string {
+  if (pct === undefined) return 'calibrando';
+  if (pct > 200 && before !== undefined) return `desde ${int(before)} hace 6 semanas`;
+  return `${signedNum(pct, 0)} % en 6 semanas`;
+}
+
+/** Tendencia corta (7 días) de la forma física: lo que explica un ↑ a 6 semanas con un ↓ esta semana. */
+export function fitnessWeekText(change7: number | undefined): string | undefined {
+  if (change7 === undefined) return undefined;
+  if (change7 <= -0.5) return `bajando esta semana (${signedNum(change7, 1)})`;
+  if (change7 >= 0.5) return `subiendo esta semana (${signedNum(change7, 1)})`;
+  return 'estable esta semana';
 }
 
 export function rampText(r: number): string {
@@ -67,6 +93,7 @@ export function formStatus(activities: Activity[], today: string, hr: HrParams):
   const points = todayModel(activities, today, hr);
   const now = points.at(-1);
   const weekAgo = points.at(-8);
+  const before42 = points.at(-43)?.fitness;
   const ready = now?.formPct !== undefined;
   const ratio = ready ? acwr(now) : undefined;
   const weekly = weeklyChange(weeklyLoad(activities, 6, today, hr));
@@ -79,6 +106,8 @@ export function formStatus(activities: Activity[], today: string, hr: HrParams):
     now,
     zone: ready ? formZone(now.formPct!) : undefined,
     fitnessChange7: now && weekAgo ? now.fitness - weekAgo.fitness : undefined,
+    fitnessChange42Pct: ready ? roundOrUndef(pctChange(now.fitness, before42)) : undefined,
+    fitnessBefore42: before42,
     ratio,
     ratioZone: ratio === undefined ? undefined : acwrZone(ratio),
     ramp: rampRate(points),

@@ -153,6 +153,8 @@ type ColorFn = (o: { dataPointIndex: number }) => string;
 function baseColor(spec: ChartSpec, env: ChartEnv, i: number): string {
   const s = spec.series[i];
   const c = env.css(`--viz-${s.color ?? (((i % 4) + 1) as ColorSlot)}`);
+  // Puntos sueltos tenues (cada carrera tras su media): bastante más claros, para no leerse como la media
+  if (s.faint && s.line === false) return `${c}73`;
   return s.faint ? `${c}cc` : c;
 }
 
@@ -173,6 +175,48 @@ function seriesColors(spec: ChartSpec, env: ChartEnv, band: Band | undefined): (
 function legendColors(spec: ChartSpec, env: ChartEnv, band: Band | undefined): string[] {
   const colors = spec.series.map((_, i) => baseColor(spec, env, i));
   return band ? [env.css('--viz-seq-light'), ...colors] : colors;
+}
+
+type LegendShape = 'square' | 'line' | 'circle';
+interface LegendItem {
+  name: string;
+  color: string;
+  shape: LegendShape;
+}
+
+/** Elementos de la leyenda: banda (cuadrado), serie tenue (línea) y el resto (círculo); una serie con
+ * `highlightLabels` aporta dos (la última en su color y las anteriores en gris). */
+function legendItems(spec: ChartSpec, env: ChartEnv, band: Band | undefined): LegendItem[] {
+  const colors = legendColors(spec, env, band);
+  const items: LegendItem[] = band ? [{ name: band.name, color: colors[0], shape: 'square' }] : [];
+  const offset = band ? 1 : 0;
+  spec.series.forEach((s, i) => {
+    const color = colors[i + offset];
+    if (s.highlightLast && s.highlightLabels && isBarSpec(spec)) {
+      items.push({ name: s.highlightLabels[0], color, shape: 'square' });
+      items.push({ name: s.highlightLabels[1], color: `${env.css('--viz-muted')}66`, shape: 'square' });
+      return;
+    }
+    items.push({ name: s.name, color, shape: s.faint && s.line !== false ? 'line' : 'circle' });
+  });
+  return items;
+}
+
+function legendOf(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Options['legend'] {
+  const items = legendItems(spec, env, band);
+  // Si una serie aporta dos elementos, la leyenda ya no casa uno a uno con las series: no alterna
+  const custom = items.length !== spec.series.length + (band ? 1 : 0);
+  return {
+    // Con banda también: si no, la franja sombreada aparece sin explicación
+    show: items.length > 1,
+    position: 'top',
+    horizontalAlign: 'left',
+    labels: { colors: env.css('--viz-text') },
+    ...(custom ? { customLegendItems: items.map((x) => x.name) } : {}),
+    markers: { size: 6, fillColors: items.map((x) => x.color), shape: items.map((x) => x.shape) },
+    onItemClick: { toggleDataSeries: !env.coarse && !custom },
+    fontSize: '12px',
+  };
 }
 
 function strokeOf(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Options['stroke'] {
@@ -474,24 +518,7 @@ export function buildOptions(spec: ChartSpec, env: ChartEnv): Options {
     },
     xaxis: xAxisOf(spec, env, band),
     yaxis: yAxisOf(spec, env),
-    legend: {
-      // Con banda también: si no, la franja sombreada aparece sin explicación
-      show: spec.series.length > 1 || Boolean(band),
-      position: 'top',
-      horizontalAlign: 'left',
-      labels: { colors: env.css('--viz-text') },
-      // Banda: cuadrado; serie tenue: línea (discontinua en la gráfica); el resto, círculo
-      markers: {
-        size: 6,
-        fillColors: legendColors(spec, env, band),
-        shape: [
-          ...(band ? ['square' as const] : []),
-          ...spec.series.map((s) => (s.faint && s.line !== false ? ('line' as const) : ('circle' as const))),
-        ],
-      },
-      onItemClick: { toggleDataSeries: !env.coarse },
-      fontSize: '12px',
-    },
+    legend: legendOf(spec, env, band),
     tooltip: {
       theme: 'dark',
       shared: !isBar || spec.stacked,

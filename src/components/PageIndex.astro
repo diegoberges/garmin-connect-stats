@@ -14,7 +14,7 @@ const { items, class: className } = Astro.props;
 <nav
   aria-label="En esta página"
   class:list={[
-    'flex items-center gap-x-3 overflow-x-auto text-sm whitespace-nowrap sm:flex-wrap sm:gap-x-4',
+    'page-index flex items-center gap-x-3 overflow-x-auto text-sm whitespace-nowrap sm:flex-wrap sm:gap-x-4',
     className,
   ]}
 >
@@ -29,3 +29,13 @@ const { items, class: className } = Astro.props;
     </a>
   ))}
 </nav>
+
+<style>
+  /* En móvil, los últimos enlaces se desvanecen en el borde derecho: indica que la línea sigue de lado */
+  @media (width < 40rem) {
+    .page-index {
+      mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+      padding-right: 2.5rem;
+    }
+  }
+</style>

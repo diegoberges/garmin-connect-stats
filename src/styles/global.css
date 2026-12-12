@@ -362,3 +362,13 @@ body::after {
   border-radius: 0;
   box-shadow: 4px 4px 0 oklch(1 0 0 / 8%);
 }
+
+/* Foco de teclado visible en todo lo que se puede pulsar: el contorno por defecto del navegador apenas se ve sobre el
+   gris oscuro. Solo con teclado (:focus-visible), no al pulsar con el ratón. En la capa base: las utilidades
+   (focus-visible:ring…) de botones y selectores mandan sobre esto. */
+@layer base {
+  :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--viz-1);
+    outline-offset: 2px;
+  }
+}

@@ -17,6 +17,7 @@ import RangeSelector from '../components/RangeSelector.astro';
 import YearCalendar from '../components/YearCalendar.astro';
 import Vo2Summary from '../components/Vo2Summary.astro';
 import DecouplingTable from '../components/DecouplingTable.astro';
+import { fitnessChangeText, fitnessWeekText } from '../lib/form-status';
 import {
   clientFor,
   getActivities,
@@ -97,8 +98,13 @@ let error: unknown;
 if (client) {
   try {
     let fitness: Awaited<ReturnType<typeof getFitnessAge>>;
+    let periodError: unknown;
     [all, everything, hrRef, garminVo2, fitness] = await Promise.all([
-      getActivities(client, loadFrom, today),
+      // Si falla el periodo, se recorta del historial completo (si ha llegado); sin ninguno de los dos, error
+      getActivities(client, loadFrom, today).catch((err) => {
+        periodError = err;
+        return [];
+      }),
       // Si el histórico falla, la tabla se muestra solo con el periodo
       getAllActivities(client, today).catch((err) => {
         console.error('[garmin] histórico de actividades', err);
@@ -109,6 +115,10 @@ if (client) {
       getFitnessAge(client).catch(() => undefined),
     ]);
     age = fitness?.age;
+    if (periodError) {
+      if (!everything) throw periodError;
+      all = everything.filter((a) => a.date >= loadFrom);
+    }
     history = everything?.filter((a) => /run/.test(a.typeKey));
   } catch (err) {
     error = err;
@@ -353,6 +363,15 @@ const efRecent = efMean(ef.filter((p) => p.date > sixWeeksAgo));
 const efPrevious = efMean(ef.filter((p) => p.date <= sixWeeksAgo && p.date > addDays(sixWeeksAgo, -42)));
 // Redondeado a una décima, como se muestra: así "+1,0 %" nunca sale como "estable"
 const efChange = efRecent && efPrevious ? Math.round(((efRecent - efPrevious) / efPrevious) * 1000) / 10 : undefined;
+/** Mismo código que «¿Estás mejorando?»: estable en gris, mejor en verde y peor en ámbar (no rojo: no es una alerta) */
+function efTone(pct: number): string {
+  if (Math.abs(pct) < PROGRESS_THRESHOLDS.efficiencyPct) return 'text-muted-foreground';
+  return pct > 0 ? 'text-green-400' : 'text-amber-300';
+}
+function efChangeText(pct: number): string {
+  if (Math.abs(pct) < PROGRESS_THRESHOLDS.efficiencyPct) return '→ estable';
+  return pct > 0 ? `↑ ${km(pct)} % más eficiente` : `↓ ${km(-pct)} % menos eficiente`;
+}
 // Eficiencia expresada como ritmo a la FC habitual de rodaje (mismo dato que el EF, en min/km):
 // cada carrera comparable y la media de 28 días.
 const paceRefSpec: ChartSpec | undefined = refHr
@@ -523,13 +542,12 @@ const vo2Change =
 const fitnessBefore = todayPoints.at(-43)?.fitness;
 const fitnessRaw = nowP?.formPct !== undefined ? relChange(nowP.fitness, fitnessBefore) : undefined;
 const fitnessTrend = fitnessRaw === undefined ? undefined : Math.round(fitnessRaw);
+// La misma tendencia corta que en Salud: un ↑ a 6 semanas con la forma física bajando esta semana no se contradice
+const fitnessWeekAgo = todayPoints.at(-8)?.fitness;
+const fitnessWeek = fitnessWeekText(
+  nowP?.formPct !== undefined && fitnessWeekAgo !== undefined ? nowP.fitness - fitnessWeekAgo : undefined,
+);
 const yearRecords = recordsThisYear(recordRows);
-/** Más de +200 % (partías de casi cero) se lee mejor con el valor de partida que con un porcentaje enorme */
-function fitnessChangeText(pct: number | undefined, before: number | undefined): string {
-  if (pct === undefined) return 'calibrando';
-  if (pct > 200 && before !== undefined) return `desde ${int(before)} hace 6 semanas`;
-  return `${signed(pct, 0)} % en 6 semanas`;
-}
 const signed = (x: number, digits = 1) => `${x >= 0 ? '+' : '−'}${km(Math.abs(x), digits)}`;
 interface ProgressItem {
   label: string;
@@ -574,7 +592,9 @@ if (nowP?.formPct !== undefined) {
   progressItems.push({
     label: 'Forma física (carga)',
     value: int(nowP.fitness),
-    change: fitnessChangeText(fitnessTrend, fitnessBefore),
+    change: fitnessWeek
+      ? `${fitnessChangeText(fitnessTrend, fitnessBefore)}; ${fitnessWeek}`
+      : fitnessChangeText(fitnessTrend, fitnessBefore),
     dir: trendDir(fitnessTrend, PROGRESS_THRESHOLDS.fitnessPct),
     href: '#carga',
   });
@@ -685,16 +705,8 @@ const sectionTitle = 'type-section';
             <div id="ritmo-fc" class="flex scroll-mt-4 flex-wrap items-baseline justify-between gap-2">
               <h3 class="type-card">Ritmo a {refHr} ppm</h3>
               {efChange !== undefined && (
-                <span
-                  class:list={[
-                    'text-sm font-medium tabular-nums',
-                    Math.abs(efChange) < 1 ? 'text-muted-foreground' : efChange > 0 ? 'text-green-400' : 'text-red-400',
-                  ]}
-                >
-                  {Math.abs(efChange) < 1
-                    ? '→ estable'
-                    : `${efChange > 0 ? '↑ ' : '↓ '}${km(Math.abs(efChange))} % ${efChange > 0 ? 'más eficiente' : 'menos eficiente'}`}{' '}
-                  en 6 semanas
+                <span class:list={['text-sm font-medium tabular-nums', efTone(efChange)]}>
+                  {efChangeText(efChange)} en 6 semanas
                 </span>
               )}
             </div>
@@ -811,12 +823,15 @@ const sectionTitle = 'type-section';
                     ))}
                   </tbody>
                 </table>
+                {/* Una sola predicción a la vista (la de tus marcas); la de la FC, plegada como contraste */}
                 {fisio10k && marks10k && (
-                  <p class="mt-3 text-sm text-muted-foreground">
-                    Según tu VO2máx estimado (media de 28 días), el 10K saldría en{' '}
-                    <b class="text-foreground tabular-nums">{duration(fisio10k)}</b>
-                    {gapText}
-                  </p>
+                  <Collapsible summary="Otra estimación: con tu VO2máx estimado" class="mt-2">
+                    <p class="max-w-[80ch] text-xs text-muted-foreground">
+                      Según tu VO2máx estimado (media de 28 días), el 10K saldría en{' '}
+                      <b class="text-foreground tabular-nums">{duration(fisio10k)}</b>
+                      {gapText}
+                    </p>
+                  </Collapsible>
                 )}
                 {cs && (
                   <p class="mt-3 text-sm">
@@ -911,10 +926,18 @@ const sectionTitle = 'type-section';
           </div>
           <div class:list={[card, 'p-4']}>
             <p class="type-label">Racha de días con actividad</p>
-            <p class="mt-1 type-kpi">
-              {streak.currentDays.length
-                ? `${streak.currentDays.length} ${streak.currentDays.length === 1 ? 'día' : 'días'}`
-                : 'En pausa'}
+            {/* La unidad, pequeña (como en StatCard): así la cifra LED no se parte en dos líneas en móvil */}
+            <p class="mt-1 type-kpi whitespace-nowrap">
+              {streak.currentDays.length ? (
+                <>
+                  {streak.currentDays.length}{' '}
+                  <span class="text-base font-normal text-muted-foreground">
+                    {streak.currentDays.length === 1 ? 'día' : 'días'}
+                  </span>
+                </>
+              ) : (
+                'En pausa'
+              )}
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               {streak.currentDays.from ? `Desde el ${shortDate(streak.currentDays.from)}. ` : ''}La más larga:{' '}
@@ -925,10 +948,20 @@ const sectionTitle = 'type-section';
               .
             </p>
           </div>
-          <div class:list={[card, 'p-4']}>
+          {/* En móvil (2 columnas) la tercera ocupa la fila entera en vez de dejar media vacía */}
+          <div class:list={[card, 'p-4 max-lg:col-span-2']}>
             <p class="type-label">Semanas seguidas corriendo</p>
-            <p class="mt-1 type-kpi">
-              {streak.currentWeeks.length} {streak.currentWeeks.length === 1 ? 'semana' : 'semanas'}
+            <p class="mt-1 type-kpi whitespace-nowrap">
+              {streak.currentWeeks.length ? (
+                <>
+                  {streak.currentWeeks.length}{' '}
+                  <span class="text-base font-normal text-muted-foreground">
+                    {streak.currentWeeks.length === 1 ? 'semana' : 'semanas'}
+                  </span>
+                </>
+              ) : (
+                'En pausa'
+              )}
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               La más larga: {streak.longestWeeks.length} semanas
@@ -1222,7 +1255,7 @@ const sectionTitle = 'type-section';
 
         <section id="marcas" class:list={[card, 'min-w-0 scroll-mt-4 p-4']}>
           <h3 class="type-card">Mejores marcas</h3>
-          <p class="text-sm text-muted-foreground">
+          <p class="max-w-[80ch] text-sm text-muted-foreground">
             Mejor tramo dentro de cualquier carrera en los últimos 12 meses (desde el {shortDate(yearAgo)}{' '}
             {yearAgo.slice(0, 4)}) frente a tu mejor marca
             {firstRun ? ` desde ${yearDate(firstRun)}` : ' histórica'}.

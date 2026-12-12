@@ -34,6 +34,10 @@ export interface ChartSeries {
   line?: boolean;
   /** «Cuaderno de laboratorio» en barras: la historia en gris y solo el último valor (hoy, anoche) en su color. */
   highlightLast?: boolean;
+  /** Con `highlightLast`, la leyenda explica los dos tonos: [la última, las anteriores] (p. ej. «Anoche»,
+   * «Noches anteriores»). Sin esto, la leyenda pondría el nombre de la serie en su color y las barras grises
+   * quedarían sin explicar. */
+  highlightLabels?: [string, string];
   /** «Cuaderno de laboratorio» en líneas: el último valor escrito al final de la línea, en el color de la serie. */
   endLabel?: boolean;
 }

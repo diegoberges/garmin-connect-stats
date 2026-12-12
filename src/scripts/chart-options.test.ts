@@ -197,6 +197,29 @@ describe('estilo «cuaderno de laboratorio»', () => {
     expect(o.legend?.markers?.fillColors).toEqual(['var(--viz-1)']);
   });
 
+  it('highlightLabels: la leyenda explica los dos tonos y deja de alternar series', () => {
+    const spec: ChartSpec = {
+      type: 'bar',
+      categories: cats(4),
+      series: [
+        {
+          name: 'Sueño',
+          data: [1, 2, 3, 4],
+          color: 1,
+          highlightLast: true,
+          highlightLabels: ['Anoche', 'Noches anteriores'],
+        },
+        { name: 'Alerta', data: [null, null, 1, null], color: 4 },
+      ],
+      format: 'hm',
+    };
+    const o = buildOptions(spec, env);
+    expect(o.legend?.customLegendItems).toEqual(['Anoche', 'Noches anteriores', 'Alerta']);
+    expect(o.legend?.markers?.fillColors).toEqual(['var(--viz-1)', 'var(--viz-muted)66', 'var(--viz-4)']);
+    expect(o.legend?.show).toBe(true);
+    expect(o.legend?.onItemClick?.toggleDataSeries).toBe(false);
+  });
+
   it('endLabel: el último valor escrito al final de la línea; nada sin el flag', () => {
     const spec: ChartSpec = {
       type: 'line',

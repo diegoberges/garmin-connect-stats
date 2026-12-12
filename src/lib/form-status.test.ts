@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from './garmin/types';
-import { formStatus, freshnessByDate, rampText } from './form-status';
+import { fitnessChangeText, fitnessWeekText, formStatus, freshnessByDate, rampText } from './form-status';
 import type { HrParams } from './load';
 
 const act = (date: string, over: Partial<Activity> = {}): Activity => ({
@@ -52,5 +52,21 @@ describe('estado de forma de hoy', () => {
     expect(rampText(6)).toMatch(/Vigilar/);
     expect(rampText(-1)).toBe('Bajando');
     expect(rampText(2)).toBe('Subida sostenible');
+  });
+});
+
+describe('tendencia de la forma física (la misma en Salud y en «¿Estás mejorando?»)', () => {
+  it('a 6 semanas: porcentaje, o el valor de partida si se dispara', () => {
+    expect(fitnessChangeText(12, 20)).toBe('+12 % en 6 semanas');
+    expect(fitnessChangeText(-4, 20)).toBe('−4 % en 6 semanas');
+    expect(fitnessChangeText(250, 3)).toBe('desde 3 hace 6 semanas');
+    expect(fitnessChangeText(undefined, undefined)).toBe('calibrando');
+  });
+
+  it('esta semana: bajando, subiendo o estable (±0,5)', () => {
+    expect(fitnessWeekText(-2.4)).toBe('bajando esta semana (−2,4)');
+    expect(fitnessWeekText(1)).toBe('subiendo esta semana (+1,0)');
+    expect(fitnessWeekText(0.2)).toBe('estable esta semana');
+    expect(fitnessWeekText(undefined)).toBeUndefined();
   });
 });
