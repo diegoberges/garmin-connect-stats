@@ -155,7 +155,7 @@ describe('getActivityTrack', () => {
 
     const track = await getActivityTrack(okClient, 123);
     expect(track?.route.length).toBe(10);
-    expect(memo).toHaveBeenCalledWith('track:123', 60 * 60 * 1000, expect.any(Function));
+    expect(memo).toHaveBeenCalledWith(expect.stringMatching(/^track:v\d+:123$/), 60 * 60 * 1000, expect.any(Function));
 
     const errClient = {
       memo,

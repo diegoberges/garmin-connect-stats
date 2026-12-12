@@ -86,13 +86,18 @@ const SEMI_TO_DEG = 180 / 2 ** 31;
 const ROUTE_POINTS = 800;
 const SERIES_POINTS = 200;
 const TTL_MS = 60 * 60 * 1000; // una actividad terminada no cambia
+/**
+ * Versión del procesado: súbela al cambiar lo que sale de `parseActivityFile`, para que la caché en memoria
+ * (que en desarrollo sobrevive a los cambios de código) no sirva recorridos calculados con la versión anterior.
+ */
+const TRACK_VERSION = 2;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const positive = (v: number | undefined) => (v !== undefined && v > 0 ? v : undefined);
 
 /** Recorrido de la actividad, o undefined si el archivo no tiene datos utilizables. */
 export function getActivityTrack(client: GarminClient, id: number): Promise<ActivityTrack | undefined> {
-  return client.memo(`track:${id}`, TTL_MS, async () => {
+  return client.memo(`track:v${TRACK_VERSION}:${id}`, TTL_MS, async () => {
     const { data, response } = await client.GET('/download-service/files/activity/{activityId}', {
       params: { path: { activityId: id } },
       parseAs: 'arrayBuffer',
