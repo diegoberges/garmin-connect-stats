@@ -179,6 +179,7 @@ src/
       fixtures.ts             # cliente falso con las capturas de .data/raw (solo dev)
     baseline.ts               # Salud: rangos personales, estado de hoy, minutos de intensidad
     sleep-alert.ts            # alerta "Fatiga por sueño": regla, umbrales configurables e histórico
+    drift.ts                  # deriva cardiaca de una tirada larga y tono del desacoplamiento
     load.ts                   # carga (TRIMP de Banister), forma física/fatiga/frescura, ACWR, rampa, monotonía
     form-status.ts            # estado de forma de hoy (zona, indicadores y avisos) para Salud y la disposición
     volume.ts                 # volumen por deporte frente al periodo anterior y filtro de la carga
@@ -434,8 +435,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     ≤ 15 m/km de desnivel y efecto base/recuperación.
   - Ritmo a la FC mediana de rodaje: una sola gráfica (cada rodaje y media de 28 días) que expresa el factor de
     eficiencia en min/km; la tabla de "Ver datos" incluye el EF.
-  - Desacoplamiento de las últimas 8 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti): las 4
-    más recientes a la vista y el resto plegado (`DecouplingTable`).
+  - Desacoplamiento de las últimas 8 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti, sobre el
+    tiempo en movimiento): las 4 más recientes a la vista y el resto plegado (`DecouplingTable`).
   - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas. Una sola predicción a la vista (la de tus
     marcas); la del VO2máx estimado va plegada en "Otra estimación".
   - El cambio de eficiencia de la tarjeta de ritmo usa el mismo código que "¿Estás mejorando?": peor en ámbar, no rojo.
@@ -495,6 +496,12 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - parciales por km con GAP (si hay desnivel) y diferencia con la media de los km completos;
   - zonas de FC (las de Garmin en esa fecha) y **zonas de ritmo** con el GAP y los ritmos de Daniels del
     VDOT de los 180 días previos a la actividad (así quedan versionadas por fecha);
+  - **deriva cardiaca** (solo carreras de 60 min o más con FIT, `lib/drift.ts`): FC media y ritmo ajustado por
+    pendiente de cada mitad (en movimiento, sin paradas ni los 10 primeros minutos) y el desacoplamiento con su palabra.
+    Si el ritmo se mantiene (±5 %), "En la 2.ª mitad, la FC subió 11 ppm con un ritmo parecido"; si no, dice que no es
+    comparable. Plegado, que el calor, la hidratación y el sueño la cambian mucho; enlaza al desacoplamiento de
+    Rendimiento (`#desacoplamiento`). No hay columna de deriva en Rendimiento a propósito: sería otra cifra para lo
+    mismo que el desacoplamiento;
   - VFC intra-sesión (RMSSD, SDNN, pNN50) si el FIT trae intervalos RR;
   - actividades en la misma ruta (salida a < 250 m y distancia ±5 %) con su ritmo y eficiencia, en una gráfica con eje
     de fechas reales (`timeAxis`) solo con 5 veces o más, y arriba del resumen el veredicto "En esta ruta" en dos

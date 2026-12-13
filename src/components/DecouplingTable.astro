@@ -2,6 +2,7 @@
 /** Tabla de desacoplamiento de tiradas largas (Rendimiento › Eficiencia): fecha, tirada y % con su palabra. */
 import type { Activity, ActivityTrack } from '../lib/garmin';
 import { duration, km, shortDate } from '../lib/format';
+import { decouplingTone as tone } from '../lib/drift';
 
 interface Props {
   rows: { run: Activity; d: NonNullable<ActivityTrack['decoupling']> }[];
@@ -9,13 +10,6 @@ interface Props {
   class?: string;
 }
 const { rows, caption, class: className } = Astro.props;
-
-/** El estado en palabra y en color (nunca solo color): < 5 % buena base, < 10 % vigilar, si no, alto. */
-function tone(pct: number): { word: string; cls: string } {
-  if (pct < 5) return { word: 'buena base', cls: 'text-green-400' };
-  if (pct < 10) return { word: 'vigilar', cls: 'text-amber-300' };
-  return { word: 'alto', cls: 'text-red-400' };
-}
 ---
 
 <table class:list={['w-full text-sm', className]}>
