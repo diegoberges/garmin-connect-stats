@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource/orbitron/700.css";
 @import "@fontsource/orbitron/900.css";
@@ -9,10 +8,6 @@
   charts: false;
 }
 @source "../../node_modules/flowbite";
-
-@theme {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-}
 
 /* Sistema de diseño de shadcn/ui (estilo "new-york", color base neutro, Tailwind v4): tokens semánticos
    que usan las clases bg-card, text-muted-foreground, border-border, bg-primary… */
@@ -120,14 +115,22 @@
   }
 }
 
-/* Anclas (índice de página, "Ver todo"): que la barra fija no tape el título. En móvil la barra tiene dos filas */
+/* Anclas (índice de página, "Ver todo"): que la barra fija de una fila no tape el título */
 html {
-  scroll-padding-top: 7.5rem;
+  scroll-padding-top: 4.5rem;
 }
-@media (width >= 40rem) {
-  html {
-    scroll-padding-top: 4.5rem;
-  }
+
+/* Estado de espera discreto para gráficas diferidas hasta que ApexCharts monta el SVG */
+[data-chart]:empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  background: oklch(1 0 0 / 2%);
+}
+[data-chart]:empty::after {
+  content: "Cargando gráfica…";
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
 }
 
 /* Transición suave entre páginas (fundido); sin ella, donde no hay soporte, se navega igual */

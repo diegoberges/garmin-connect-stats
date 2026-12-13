@@ -13,9 +13,6 @@ import { clientFor, getAllActivities, type Activity } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
 import { REFRESH_COOLDOWN_MS } from '../lib/garmin/refresh';
 import {
-  CADENCE_LOCK_DIFF_BPM,
-  CADENCE_LOCK_MIN_HR,
-  CADENCE_LOCK_MIN_S,
   dataIssues,
   DUP_DISTANCE,
   DUP_DURATION,
@@ -100,11 +97,6 @@ const flash = Astro.locals.flash;
         <b class="text-foreground">FC imposible</b>: máxima por encima de {MAX_HR} ppm o media mayor que la máxima.
       </li>
       <li>
-        <b class="text-foreground">Posible bloqueo de cadencia</b>: carreras de ≥ {CADENCE_LOCK_MIN_S / 60} min con FC
-        media ≥ {CADENCE_LOCK_MIN_HR} ppm a ≤ {CADENCE_LOCK_DIFF_BPM} ppm de tu cadencia media. La confirmación exacta
-        se comprueba segundo a segundo en el FIT al abrir la actividad.
-      </li>
-      <li>
         El historial se guarda en memoria hasta 6 h. Tras borrar o corregir algo en Garmin, pulsa «Volver a revisar»
         para pedir de nuevo tus actividades (como mucho una vez por minuto).
       </li>
@@ -116,7 +108,7 @@ const flash = Astro.locals.flash;
       method="post"
       action="/api/refrescar"
       data-loading="Pidiendo de nuevo tus actividades a Garmin…"
-      class:list={[card, 'mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4']}
+      class:list={[card, 'mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-5']}
     >
       <input type="hidden" name="redirect" value="/calidad">
       <div class="min-w-0 text-sm">
@@ -135,8 +127,10 @@ const flash = Astro.locals.flash;
         )}
       </div>
       <button
+        id="calidad-refresh-btn"
         type="submit"
-        class="shrink-0 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-10"
+        data-cooldown-until={since ? since + REFRESH_COOLDOWN_MS : undefined}
+        class="shrink-0 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-10"
         title={`Como mucho una vez cada ${REFRESH_COOLDOWN_MS / 1000} s`}
       >
         Volver a revisar
@@ -282,3 +276,22 @@ const flash = Astro.locals.flash;
     </div>
   )}
 </Base>
+
+<script>
+  const btn = document.getElementById('calidad-refresh-btn') as HTMLButtonElement | null;
+  const until = Number(btn?.dataset.cooldownUntil ?? 0);
+  if (btn && until > Date.now()) {
+    const tick = () => {
+      const rem = Math.ceil((until - Date.now()) / 1000);
+      if (rem <= 0) {
+        btn.disabled = false;
+        btn.textContent = 'Volver a revisar';
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = `Espera ${rem} s`;
+      setTimeout(tick, 1000);
+    };
+    tick();
+  }
+</script>

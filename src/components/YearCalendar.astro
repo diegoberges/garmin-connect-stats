@@ -63,7 +63,7 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
 ---
 
 {calYears.length > 0 && (
-  <section id="calendario" class:list={[card, 'scroll-mt-4 p-4']} aria-labelledby="calendario-titulo">
+  <section id="calendario" class:list={[card, 'scroll-mt-4 p-5']} aria-labelledby="calendario-titulo">
     <div class="flex flex-wrap items-baseline justify-between gap-3">
       <h2 id="calendario-titulo" class="type-card">
         Calendario {calYear}
@@ -163,12 +163,12 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
     gap: 3px;
   }
   .cal-month {
-    height: 0.875rem;
-    font-size: 0.625rem;
-    line-height: 0.875rem;
+    height: 1rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
     white-space: nowrap;
     overflow: visible;
-    color: #a1a1aa;
+    color: var(--muted-foreground);
   }
   .cal-day {
     display: inline-block;

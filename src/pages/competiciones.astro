@@ -8,11 +8,13 @@
  */
 import Base from '../layouts/Base.astro';
 import RelatedLink from '../components/RelatedLink.astro';
+import NoPetesCallout from '../components/NoPetesCallout.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import TrophyTip from '../components/TrophyTip.astro';
 import ChartCard from '../components/ChartCard.astro';
+import Glossary from '../components/Glossary.astro';
 import type { ChartSpec } from '../lib/chart-spec';
 import type { Activity, HrReference } from '../lib/garmin';
 import { clientFor, getAllActivities, getHrReference, getRaces } from '../lib/garmin';
@@ -125,11 +127,15 @@ const blockHref = (id: number) => {
   q.set('bloque', String(id));
   return `?${q}#bloque`;
 };
-const blockItems = runRaces.slice(0, 6).map((r) => ({
-  href: blockHref(r.id),
-  label: `${r.name} · ${shortDate(r.date)}`,
-  active: r.id === selectedBlockRace?.id,
-}));
+const blockItems = runRaces.slice(0, 6).map((r) => {
+  const cat = raceCategory(r);
+  const tag = cat !== 'Otra' ? cat : `${km(r.distanceKm, 1)} km`;
+  return {
+    href: blockHref(r.id),
+    label: `${tag} · ${shortDate(r.date)} '${r.date.slice(2, 4)}`,
+    active: r.id === selectedBlockRace?.id,
+  };
+});
 const blockSpec: ChartSpec | undefined = block
   ? {
       type: 'bar',
@@ -144,6 +150,14 @@ const blockTaperText = (() => {
   if (d === undefined) return '—';
   if (d >= 0) return `−${int(d)} %`;
   return `+${int(Math.abs(d))} %`;
+})();
+const blockTsbText = (() => {
+  const v = block?.raceTsbPct;
+  if (v === undefined) return '—';
+  const n = Math.round(v);
+  if (n > 0) return `+${int(n)} %`;
+  if (n < 0) return `−${int(Math.abs(n))} %`;
+  return '0 %';
 })();
 const blockEfText = (() => {
   if (!block || block.efStartPaceS === undefined || block.efEndPaceS === undefined || block.efDiffS === undefined) {
@@ -186,7 +200,7 @@ const blockEfText = (() => {
       {progress.length > 0 && (
         <div class:list={['grid gap-4', BEST_COLS[progress.length]]}>
           {progress.map(({ cat, p }) => (
-            <div class:list={[card, 'p-4', progress.length === 1 && 'sm:flex sm:items-end sm:gap-x-10']}>
+            <div class:list={[card, 'p-5', progress.length === 1 && 'sm:flex sm:items-end sm:gap-x-10']}>
               <div>
                 <p class="type-label">Mejor {catLabel(cat)}</p>
                 <p class="mt-1 type-kpi">{duration(raceTime(p.best))}</p>
@@ -224,10 +238,12 @@ const blockEfText = (() => {
         </div>
       )}
 
+      <NoPetesCallout />
+
       {!races ? (
-        <p class:list={[card, 'p-4 text-sm text-muted-foreground']}>No se han podido cargar las competiciones.</p>
+        <p class:list={[card, 'p-5 text-sm text-muted-foreground']}>No se han podido cargar las competiciones.</p>
       ) : races.length === 0 ? (
-        <p class:list={[card, 'p-4 text-sm text-muted-foreground']}>
+        <p class:list={[card, 'p-5 text-sm text-muted-foreground']}>
           No tienes actividades marcadas como competición. En Garmin Connect, edita la actividad y elige el tipo de
           evento «Competición».
         </p>
@@ -308,6 +324,15 @@ const blockEfText = (() => {
                               {formText(r.id) && (
                                 <span class:list={['basis-full', formText(r.id)!.cls]}>{formText(r.id)!.text}</span>
                               )}
+                              {/run/.test(r.typeKey) && everything && r.distanceKm >= 1 && (
+                                <a
+                                  href={blockHref(r.id)}
+                                  class="basis-full text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                                  data-no-loading
+                                >
+                                  Ver bloque de 12 sem.
+                                </a>
+                              )}
                             </span>
                           </td>
                           <td class="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">
@@ -369,11 +394,11 @@ const blockEfText = (() => {
             {blockItems.length > 1 && <FilterGroup items={blockItems} label="Carrera del bloque" size="sm" />}
           </div>
           <div class="grid gap-4 lg:grid-cols-3">
-            <div class:list={[card, 'p-4']}>
+            <div class:list={[card, 'p-5']}>
               <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <div>
                   <dt class="type-label">Volumen medio</dt>
-                  <dd class="mt-0.5 type-kpi text-lg">{km(block.avgWeeklyKm)} km/sem</dd>
+                  <dd class="mt-0.5 type-value">{km(block.avgWeeklyKm)} km/sem</dd>
                   <dd class="text-xs text-muted-foreground">
                     Total {km(block.totalKm, 0)} km · pico {km(block.peakWeeklyKm)} km
                   </dd>
@@ -384,13 +409,11 @@ const blockEfText = (() => {
                   <dd class="text-xs text-muted-foreground">{block.strengthCount} sesiones de fuerza</dd>
                 </div>
                 <div>
-                  <dt class="type-label">Pico CTL / día D</dt>
+                  <dt class="type-label">Forma física (pico / día D)</dt>
                   <dd class="mt-0.5 font-semibold tabular-nums">
                     {int(block.peakCtl)} / {int(block.raceCtl)}
                   </dd>
-                  <dd class="text-xs text-muted-foreground">
-                    Frescura previa: {block.raceTsbPct !== undefined ? `${int(block.raceTsbPct)} %` : '—'}
-                  </dd>
+                  <dd class="text-xs text-muted-foreground">Frescura previa: {blockTsbText}</dd>
                 </div>
                 <div>
                   <dt class="type-label">Tapering (2 sem) y Z1–Z2</dt>
@@ -452,6 +475,7 @@ const blockEfText = (() => {
           )}
         </div>
       )}
+      <Glossary terms={['VDOT', 'Forma física', 'Frescura']} />
     </div>
   )}
 </Base>

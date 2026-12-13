@@ -99,6 +99,19 @@ describe('POST /api/ajustes', () => {
     expect(reset.saved).toEqual({ sex: 'male' });
   });
 
+  it('save-prefs: guarda sexo, altura y umbrales a la vez de forma atómica', async () => {
+    const bad = await callPost(
+      { action: 'save-prefs', sex: 'male', heightCm: '180', lastNightH: '99' },
+      { sex: 'female', heightCm: 165 },
+    );
+    expect(bad.flash?.type).toBe('error');
+    expect(bad.saved).toEqual({});
+
+    const ok = await callPost({ action: 'save-prefs', sex: 'male', heightCm: '178', lastNightH: '6,5' });
+    expect(ok.flash?.type).toBe('success');
+    expect(ok.saved).toEqual({ sex: 'male', heightCm: 178, alert: { lastNightH: 6.5 } });
+  });
+
   it('remove: borra la key y olvida el token', async () => {
     const forgetSpy = vi.spyOn(auth, 'forgetToken');
     const out = await callPost({ action: 'remove' }, { garminApiKey: 'old-key', sex: 'male' });

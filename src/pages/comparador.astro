@@ -585,8 +585,8 @@ const YTD_COLS: Record<number, string> = {
                   <div
                     class:list={[
                       card,
-                      'p-4',
-                      y.year === thisYear && 'outline outline-1 -outline-offset-1 outline-foreground/40',
+                      'p-5',
+                      y.year === thisYear && 'border-l-4 border-l-foreground',
                       // Con un número impar de años, el en curso (el último) ocupa la fila entera en móvil
                       y.year === thisYear && ytd.length % 2 === 1 && 'col-span-2 sm:col-span-1',
                     ]}
