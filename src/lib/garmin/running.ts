@@ -21,6 +21,8 @@ export function mapActivity(a: ApiActivity): Activity {
     elapsedS: num(a.elapsedDuration),
     paceSPerKm: distanceKm > 0.05 && movingS > 0 ? movingS / distanceKm : undefined,
     avgGapSpeedMs: num(a.avgGradeAdjustedSpeed),
+    lthrBpm: num(a.lactateThresholdBpm),
+    ltSpeedMs: num(a.getlactateThresholdSpeed),
     avgHr: num(a.averageHR),
     maxHr: num(a.maxHR),
     elevationGainM: num(a.elevationGain),

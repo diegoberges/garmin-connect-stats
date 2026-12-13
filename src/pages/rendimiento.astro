@@ -11,6 +11,7 @@ import PageIndex from '../components/PageIndex.astro';
 import ErrorState from '../components/ErrorState.astro';
 import ChartCard from '../components/ChartCard.astro';
 import Collapsible from '../components/Collapsible.astro';
+import FilterGroup from '../components/FilterGroup.astro';
 import RelatedLink from '../components/RelatedLink.astro';
 import DataTable from '../components/DataTable.astro';
 import RangeSelector from '../components/RangeSelector.astro';
@@ -34,7 +35,7 @@ import {
 } from '../lib/garmin';
 import { predictionTrend, vo2At, vo2AxisRange, vo2Trend } from '../lib/progression';
 import { eddington, streaks } from '../lib/consistency';
-import { criticalSpeed, efTrend, paceAtHr, predictTime, vdot } from '../lib/efficiency';
+import { criticalSpeed, efTrend, paceAtHr, vdot } from '../lib/efficiency';
 import { addDays, isoDate, weekStart } from '../lib/dates';
 import { pctChange, runsBetween, totals, weeklyTotals } from '../lib/stats';
 import {
@@ -49,6 +50,7 @@ import {
   dailyLoad,
   estimateHrParams,
   pmc,
+  polarizationIndex,
   todayModel,
   weeklyChange,
   weeklyLoad,
@@ -59,6 +61,8 @@ import { BEST_EFFORT_DISTANCES } from '../lib/garmin/types';
 import { activityLabel, duration, hoursMinutes, int, km, pace, shortDate } from '../lib/format';
 import type { ChartSpec, ColorSlot } from '../lib/chart-spec';
 import { card } from '../lib/ui';
+import { raceReadiness, volumeAdjustedTime } from '../lib/race-readiness';
+import { frequentRoutes } from '../lib/routes';
 import {
   PROGRESS_THRESHOLDS,
   type ProgressDir,
@@ -73,6 +77,7 @@ const WEEK_OPTIONS = [
   { value: 12, label: '12 sem' },
   { value: 26, label: '6 meses' },
   { value: 52, label: '1 año' },
+  { value: 104, label: '2 años' },
 ];
 const requested = Number(Astro.locals.query.get('semanas'));
 const weeks = WEEK_OPTIONS.some((o) => o.value === requested) ? requested : 12;
@@ -129,9 +134,16 @@ if (client) {
 
 if (client && !error) {
   const longRuns = all
-    .filter((a) => /run/.test(a.typeKey) && a.movingS >= 60 * 60 && a.avgHr)
+    .filter(
+      (a) =>
+        /run/.test(a.typeKey) &&
+        a.movingS >= 60 * 60 &&
+        a.avgHr &&
+        (a.elevationGainM ?? 0) / Math.max(1, a.distanceKm) <= 25 &&
+        (a.anaerobicTE ?? 0) < 2.5,
+    )
     .sort((a, b) => b.startLocal.localeCompare(a.startLocal))
-    .slice(0, 8);
+    .slice(0, 12);
   longTracks = await Promise.all(
     longRuns.map(async (run) => ({ run, track: await getActivityTrack(client, run.id).catch(() => undefined) })),
   );
@@ -296,6 +308,7 @@ const period = shownIntensityWeeks.reduce(
   { low: 0, mid: 0, high: 0 },
 );
 const periodLow = pctOf(period, 'low');
+const tid = polarizationIndex(period.low, period.mid, period.high);
 function intensityMethodNote(): string {
   const parts: string[] = [];
   if (hasRunZones) parts.push('Solo carrera');
@@ -392,6 +405,8 @@ const GLOSSARY: [string, string][] = [
   ['EF', 'Factor de eficiencia: metros por minuto divididos por la FC media.'],
   ['GAP', 'Ritmo ajustado por pendiente: el que llevarías en llano con el mismo esfuerzo (Minetti).'],
   ['Desacoplamiento', 'Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad de una tirada larga.'],
+  ['Durabilidad', 'Capacidad de sostener el ritmo sin que derive la FC en tiradas largas (Jones/Smyth).'],
+  ['PI', 'Índice de polarización de Treff (2019): por encima de 2,00 indica entrenamiento polarizado.'],
   ['Eddington', 'El mayor número E de días en que has corrido al menos E km.'],
 ];
 const yearDate = (d: string) => `${shortDate(d)} ${d.slice(0, 4)}`;
@@ -468,6 +483,56 @@ const paceRefSpec: ChartSpec | undefined = refHr
 const decouplings = longTracks
   .map(({ run, track }) => ({ run, d: track?.decoupling }))
   .filter((x): x is { run: Activity; d: NonNullable<ActivityTrack['decoupling']> } => Boolean(x.d));
+const decChrono = decouplings.toSorted((a, b) => a.run.date.localeCompare(b.run.date));
+const decouplingSpec: ChartSpec | undefined =
+  decChrono.length >= 3
+    ? {
+        type: 'line',
+        timeAxis: true,
+        categories: decChrono.map((x) => x.run.date),
+        series: [
+          {
+            name: 'Desacoplamiento',
+            data: decChrono.map((x) => Math.round(x.d.pct * 10) / 10),
+            color: 2,
+            points: true,
+          },
+        ],
+        format: 'dec1',
+        reference: { value: 5, label: '5 % base' },
+        height: 190,
+      }
+    : undefined;
+
+// Circuitos de control automáticos (Buchheit / Lamberts): rutas repetidas comparables
+const controlRoutes = frequentRoutes(allRuns);
+const reqCircuit = Number(Astro.locals.query.get('circuito'));
+const circuitIdx =
+  Number.isInteger(reqCircuit) && reqCircuit >= 0 && reqCircuit < controlRoutes.length ? reqCircuit : 0;
+const activeCircuit = controlRoutes[circuitIdx];
+function circuitHref(idx: number): string {
+  const q = new URLSearchParams(Astro.locals.query);
+  if (idx === 0) q.delete('circuito');
+  else q.set('circuito', String(idx));
+  const qs = q.toString();
+  return `${qs ? `?${qs}` : Astro.url.pathname}#circuitos`;
+}
+const circuitSpec: ChartSpec | undefined = activeCircuit && {
+  type: 'line',
+  timeAxis: true,
+  categories: activeCircuit.points.map((p) => p.date),
+  series: [
+    {
+      name: `Ritmo a ${activeCircuit.refHr} ppm`,
+      data: activeCircuit.points.map((p) => Math.round(p.paceAtRefHr)),
+      color: 1,
+      points: true,
+    },
+  ],
+  format: 'pace',
+  reversed: true,
+  height: 220,
+};
 
 // VO2máx: el de Garmin (con su margen de ±5 %) y el estimado por sesión con el ritmo y la FC, en el periodo
 const vo2TrendAll = vo2Trend(allRuns, hr.maxHr, hr.restingHr);
@@ -582,10 +647,15 @@ const PREDICT_LABEL: Record<number, string> = {
   21097.5: 'Media maratón',
   42195: 'Maratón',
 };
-const predictions = vdotBase ? PREDICT.map((d) => ({ d, t: predictTime(vdotBase.v, d) })) : [];
 const cs = criticalSpeed(records);
+const latestLt = allRuns.find((r) => r.lthrBpm !== undefined || r.ltSpeedMs !== undefined);
+const ltHrDisplay = latestLt?.lthrBpm ?? hrRef?.lthr;
+const readinessInfo = raceReadiness(allRuns, today);
+const adjPredictions = vdotBase
+  ? PREDICT.map((d) => ({ d, ...volumeAdjustedTime(vdotBase.v, d, readinessInfo.weeklyKm12) }))
+  : [];
 // Contraste: el pronóstico por fisiología (VO2máx estimado como VDOT) frente al de tus marcas, que es el principal
-const marks10k = predictions.find((p) => p.d === 10000)?.t;
+const marks10k = adjPredictions.find((p) => p.d === 10000)?.vdotS;
 const fisio10k = predNow?.t10k;
 const gap10k = marks10k && fisio10k ? marks10k - fisio10k : undefined;
 function gapTextFor(gap: number | undefined): string {
@@ -835,18 +905,107 @@ const sectionTitle = 'type-section';
           </p>
         )}
 
+        {activeCircuit && circuitSpec && (
+          <section id="circuitos" class:list={[card, 'min-w-0 scroll-mt-4 p-4']}>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="type-card">Circuitos de control · {activeCircuit.name}</h3>
+                <p class="mt-1 max-w-[80ch] text-sm text-muted-foreground">
+                  {km(activeCircuit.distanceKm, 1)} km
+                  {activeCircuit.elevationGainM !== undefined ? ` · ${int(activeCircuit.elevationGainM)} m+` : ''} ·{' '}
+                  {activeCircuit.count} rodajes comparables a {activeCircuit.refHr} ppm.
+                  {activeCircuit.paceDiffS !== undefined && activeCircuit.changePct !== undefined && (
+                    <span
+                      class:list={[
+                        'ml-1 font-medium',
+                        Math.abs(activeCircuit.changePct) < 1
+                          ? 'text-muted-foreground'
+                          : activeCircuit.paceDiffS < 0
+                            ? 'text-green-400'
+                            : 'text-amber-300',
+                      ]}
+                    >
+                      {Math.abs(activeCircuit.changePct) < 1
+                        ? '→ ritmo estable'
+                        : `${activeCircuit.paceDiffS < 0 ? '↑' : '↓'} ${Math.abs(Math.round(activeCircuit.paceDiffS))} s/km (${activeCircuit.changePct > 0 ? '+' : '−'}${km(Math.abs(activeCircuit.changePct))} %) últimos vs primeros`}
+                    </span>
+                  )}
+                </p>
+              </div>
+              {controlRoutes.length > 1 && (
+                <FilterGroup
+                  size="sm"
+                  label="Circuito de control"
+                  items={controlRoutes.map((c, idx) => ({
+                    href: circuitHref(idx),
+                    label: `${km(c.distanceKm, 1)} km (${c.count})`,
+                    active: idx === circuitIdx,
+                  }))}
+                />
+              )}
+            </div>
+            <figure
+              class="mt-2 w-full min-w-0"
+              data-chart={JSON.stringify(circuitSpec)}
+              aria-label={`Ritmo a ${activeCircuit.refHr} ppm en ${activeCircuit.name}`}
+              style="min-height:220px"
+            />
+            <DataTable
+              title={`Circuito ${activeCircuit.name}`}
+              table={{
+                headers: ['Fecha', 'Ritmo a FC fija', 'Ritmo real', 'FC media'],
+                rows: activeCircuit.points
+                  .toReversed()
+                  .map((p) => [shortDate(p.date), pace(p.paceAtRefHr), pace(p.paceSPerKm), int(p.avgHr)]),
+              }}
+            />
+            <Collapsible summary="Cómo se calcula" class="mt-1">
+              <p class="max-w-prose text-xs text-muted-foreground">
+                Test submáximo continuo sobre tus rutas habituales (misma salida/llegada, distancia ±5 % y desnivel
+                comparable, excluyendo series anaeróbicas). Según Buchheit y Lamberts, la respuesta cardiaca en un
+                recorrido repetido tiene mayor fiabilidad día a día (~3 %) que las mediciones en reposo.
+              </p>
+            </Collapsible>
+          </section>
+        )}
+
         <div class="grid gap-6 lg:grid-cols-2">
           <section id="desacoplamiento" class:list={[card, 'min-w-0 scroll-mt-4 p-4']}>
-            <h3 class="type-card">Desacoplamiento · últimas tiradas largas</h3>
+            <h3 class="type-card">Durabilidad y desacoplamiento · tiradas largas</h3>
             <p class="text-sm text-muted-foreground">
-              Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad. Por debajo del 5 % suele indicar buena base aeróbica.
+              Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad (y desde qué minuto arranca la deriva). Por debajo del 5
+              % suele indicar buena resistencia aeróbica.
             </p>
             <Collapsible summary="Cómo se calcula" class="mt-1">
               <p class="text-xs text-muted-foreground">
-                Con el ritmo ajustado por pendiente y sin los 10 primeros minutos, en tiradas de 60 minutos o más. Regla
-                orientativa: el calor y la deshidratación lo suben.
+                Con el ritmo ajustado por pendiente (Minetti), FC ponderada por tiempo y sin los 10 primeros minutos, en
+                tiradas continuas de 60 minutos o más (excluyendo trail muy técnico y series). El inicio del drift marca
+                el primer tramo sostenido ≥ 5 % frente a los minutos 10–30 (Jones/Smyth 2022). Orientativo: el calor y
+                la deshidratación lo suben.
               </p>
             </Collapsible>
+            {decouplingSpec && (
+              <div class="mt-2">
+                <figure
+                  class="w-full min-w-0"
+                  data-chart={JSON.stringify(decouplingSpec)}
+                  aria-label="Evolución del desacoplamiento en tiradas largas"
+                  style="min-height:190px"
+                />
+                <DataTable
+                  title="Evolución del desacoplamiento"
+                  table={{
+                    headers: ['Fecha', 'Tirada', 'Desacoplamiento', 'Inicio drift'],
+                    rows: decouplings.map(({ run, d }) => [
+                      shortDate(run.date),
+                      `${km(run.distanceKm)} km`,
+                      `${km(d.pct)} %`,
+                      d.onsetS !== undefined ? `${Math.round(d.onsetS / 60)} min` : '—',
+                    ]),
+                  }}
+                />
+              </div>
+            )}
             {decouplings.length ? (
               <>
                 {/* Las 4 más recientes a la vista; el resto, plegado */}
@@ -866,7 +1025,7 @@ const sectionTitle = 'type-section';
               </>
             ) : (
               <p class="py-6 text-center text-sm text-muted-foreground">
-                Sin tiradas de 60 minutos o más en el historial cargado.
+                Sin tiradas continuas de 60 minutos o más en el historial cargado.
               </p>
             )}
           </section>
@@ -887,22 +1046,100 @@ const sectionTitle = 'type-section';
                   )}
                 </p>
                 <table class="mt-3 w-full text-sm">
-                  <caption class="sr-only">Predicción de carrera: tiempo y ritmo por distancia</caption>
+                  <caption class="sr-only">Predicción de carrera: tiempo teórico y ajustado por volumen</caption>
+                  <thead class="text-xs text-muted-foreground">
+                    <tr>
+                      <th scope="col" class="py-1 text-left font-medium">
+                        Distancia
+                      </th>
+                      <th scope="col" class="py-1 text-right font-medium">
+                        VDOT
+                      </th>
+                      <th scope="col" class="py-1 text-right font-medium">
+                        Ajustada ({int(readinessInfo.weeklyKm12)} km/sem)
+                      </th>
+                    </tr>
+                  </thead>
                   <tbody class="tabular-nums">
-                    {predictions.map(({ d, t }) => (
+                    {adjPredictions.map(({ d, vdotS, adjustedS, penaltyPct }) => (
                       <tr class="border-t border-border">
                         <th scope="row" class="py-2 text-left font-medium">
                           {PREDICT_LABEL[d]}
                         </th>
-                        <td class="py-2 text-right font-semibold">{duration(t)}</td>
-                        <td class="py-2 text-right text-muted-foreground">{pace(t / (d / 1000))} /km</td>
+                        <td class="py-2 text-right">
+                          <span class="font-semibold">{duration(vdotS)}</span>
+                          <span class="block text-xs text-muted-foreground">{pace(vdotS / (d / 1000))} /km</span>
+                        </td>
+                        <td class="py-2 text-right">
+                          {penaltyPct >= 1 ? (
+                            <>
+                              <span class="font-semibold text-amber-300">{duration(adjustedS)}</span>
+                              <span class="block text-xs text-muted-foreground">
+                                {pace(adjustedS / (d / 1000))} /km
+                              </span>
+                            </>
+                          ) : (
+                            <span class="text-xs text-muted-foreground">Igual</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <Collapsible summary="Preparación específica por distancia (12 semanas)" class="mt-2">
+                  <p class="mb-2 text-xs text-muted-foreground">
+                    Volumen medio: {km(readinessInfo.weeklyKm12)} km/sem · media de tus 4 tiradas más largas:{' '}
+                    {km(readinessInfo.avgTopLongKm)} km. Referencias orientativas.
+                  </p>
+                  <table class="w-full text-xs tabular-nums">
+                    <thead class="border-b border-border text-muted-foreground">
+                      <tr>
+                        <th scope="col" class="py-1 text-left font-medium">
+                          Distancia
+                        </th>
+                        <th scope="col" class="py-1 text-right font-medium">
+                          Preparación
+                        </th>
+                        <th scope="col" class="py-1 text-right font-medium">
+                          Volumen
+                        </th>
+                        <th scope="col" class="py-1 text-right font-medium">
+                          Tirada larga
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {readinessInfo.distances.map((row) => (
+                        <tr class="border-t border-border">
+                          <th scope="row" class="py-1.5 text-left font-medium">
+                            {row.label}
+                          </th>
+                          <td
+                            class:list={[
+                              'py-1.5 text-right font-semibold',
+                              row.status === 'ready'
+                                ? 'text-green-400'
+                                : row.status === 'building'
+                                  ? 'text-foreground'
+                                  : 'text-amber-300',
+                            ]}
+                          >
+                            {row.pct} %
+                          </td>
+                          <td class="py-1.5 text-right text-muted-foreground">
+                            {int(row.weeklyKm12)} / {row.targetWeeklyKm} km
+                          </td>
+                          <td class="py-1.5 text-right text-muted-foreground">
+                            {km(row.avgTopLongKm, 1)} / {row.targetLongKm} km
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Collapsible>
                 {/* Una sola predicción a la vista (la de tus marcas); la de la FC, plegada como contraste */}
                 {fisio10k && marks10k && (
-                  <Collapsible summary="Otra estimación: con tu VO2máx estimado" class="mt-2">
+                  <Collapsible summary="Otra estimación: con tu VO2máx estimado" class="mt-1">
                     <p class="max-w-[80ch] text-xs text-muted-foreground">
                       Según tu VO2máx estimado (media de 28 días), el 10K saldría en{' '}
                       <b class="text-foreground tabular-nums">{duration(fisio10k)}</b>
@@ -916,11 +1153,21 @@ const sectionTitle = 'type-section';
                     <span class="font-semibold tabular-nums">{pace(1000 / cs.csMs)} /km</span>
                   </p>
                 )}
+                {(ltHrDisplay || latestLt?.ltSpeedMs) && (
+                  <p class="mt-1 text-sm">
+                    <span class="text-muted-foreground">Umbral de lactato (Garmin):</span>{' '}
+                    <span class="font-semibold tabular-nums">
+                      {latestLt?.ltSpeedMs ? `${pace(1000 / latestLt.ltSpeedMs)} /km` : ''}
+                      {latestLt?.ltSpeedMs && ltHrDisplay ? ' · ' : ''}
+                      {ltHrDisplay ? `${int(ltHrDisplay)} ppm` : ''}
+                    </span>
+                  </p>
+                )}
                 <Collapsible summary="Cómo se calcula" class="mt-2">
                   <p class="text-xs text-muted-foreground">
-                    Predicciones de mejores tramos dentro de entrenos, no de carreras. Hasta la media suelen acertar; la
-                    maratón tiende a salir más lenta si el volumen es bajo (llevas {km(weeklyKm8)} km/semana de media en
-                    8 semanas).
+                    Predicciones de mejores tramos dentro de entrenos, no de carreras. Hasta 10K el VDOT suele acertar;
+                    en media y maratón, los corredores con bajo volumen semanal rinden por debajo del teórico (Vickers y
+                    Vertosick 2016; Emig y Peltonen 2020), por eso se ajusta según tus {km(weeklyKm8)} km/sem recientes.
                   </p>
                 </Collapsible>
                 {curveDistances.length >= 2 && (
@@ -1278,6 +1525,7 @@ const sectionTitle = 'type-section';
             <ChartCard
               title="Distribución de intensidad"
               subtitle={`${periodLow !== null ? `${periodLow} % del tiempo en baja intensidad en el periodo · ` : ''}los fondistas de élite hacen ~80 % suave${intensityMethodNote()}`}
+              how="Z1–Z2 baja, Z3 moderada, Z4–Z5 alta. El Índice de Polarización (Treff et al. 2019) mide log10((Z1/(Z2×Z3))×100): por encima de 2,00 la distribución es polarizada; si predomina Z1 > Z2 ≥ Z3, piramidal."
               spec={intensitySpec}
               table={{
                 headers: ['Semana', 'Baja', 'Moderada', 'Alta'],
@@ -1288,7 +1536,15 @@ const sectionTitle = 'type-section';
                   duration(w.high),
                 ]),
               }}
-            />
+            >
+              {tid && (
+                <p slot="lead" class="mt-2 text-xs text-muted-foreground">
+                  Distribución: <span class="font-medium text-foreground">{tid.label}</span> · Índice de polarización{' '}
+                  <span class="font-medium text-foreground tabular-nums">{km(tid.pi, 2)}</span> (Treff 2019: &gt; 2,00 =
+                  polarizada)
+                </p>
+              )}
+            </ChartCard>
           </div>
         </Collapsible>
       </section>

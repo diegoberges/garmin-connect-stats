@@ -46,6 +46,9 @@ export interface Activity {
   paceSPerKm?: number;
   /** velocidad ajustada por pendiente de Garmin (m/s), si el reloj la calcula */
   avgGapSpeedMs?: number;
+  /** FC y velocidad de umbral de lactato detectadas por el reloj en la actividad */
+  lthrBpm?: number;
+  ltSpeedMs?: number;
   avgHr?: number;
   maxHr?: number;
   elevationGainM?: number;

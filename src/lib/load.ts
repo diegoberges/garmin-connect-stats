@@ -244,6 +244,46 @@ export function weeklyChange(weeks: WeekLoad[]): { last: WeekLoad; avg4: number;
   return { last, avg4, pct: avg4 > 0 ? ((last.total - avg4) / avg4) * 100 : undefined };
 }
 
+export type TidKind = 'polarized' | 'pyramidal' | 'threshold' | 'mixed';
+
+export interface PolarizationResult {
+  pi: number;
+  kind: TidKind;
+  label: string;
+  pctLow: number;
+  pctMid: number;
+  pctHigh: number;
+}
+
+function classifyTid(pi: number, z1: number, z2: number, z3: number): { kind: TidKind; label: string } {
+  if (pi > 2 && z1 > z3 && z3 > z2) return { kind: 'polarized', label: 'Polarizada' };
+  if (z1 >= 0.7 && z1 > z2 && z2 >= z3) return { kind: 'pyramidal', label: 'Piramidal' };
+  if (z2 >= 0.25) return { kind: 'threshold', label: 'Umbral / zona gris' };
+  return { kind: 'mixed', label: 'Mixta' };
+}
+
+/**
+ * Índice de polarización de Treff et al. (2019, Frontiers in Physiology):
+ * PI = log10((Z1 / (Z2 × Z3)) × 100) sobre proporciones 0..1.
+ * PI > 2,00 indica distribución polarizada (Z1 > Z3 > Z2); con Z3 = 0 o Z1 ≤ Z3 vale 0.
+ */
+export function polarizationIndex(lowS: number, midS: number, highS: number): PolarizationResult | undefined {
+  const total = lowS + midS + highS;
+  if (total <= 0) return undefined;
+  const z1 = lowS / total;
+  const z2 = midS / total;
+  const z3 = highS / total;
+  const z2Eff = z2 > 0 ? z2 : 0.01;
+  const pi = z3 > 0 && z1 > z3 ? Math.max(0, Math.log10((z1 / (z2Eff * z3)) * 100)) : 0;
+  return {
+    pi,
+    ...classifyTid(pi, z1, z2, z3),
+    pctLow: Math.round(z1 * 100),
+    pctMid: Math.round(z2 * 100),
+    pctHigh: Math.round(z3 * 100),
+  };
+}
+
 export interface BestEffort {
   distance: BestEffortDistance;
   timeS: number;

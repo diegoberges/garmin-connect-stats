@@ -123,6 +123,41 @@ describe('parseActivityFile (sintético)', () => {
     expect(GAP_BUCKET).toBe(0.05);
   });
 
+  it('detecta drift onset sostenido en tirada larga con deriva y ninguno si el pulso es estable', () => {
+    const buildLongRun = (withDrift: boolean) => {
+      const encoder = new Encoder();
+      const write = (mesg: Record<string, unknown>) => encoder.writeMesg(mesg as never);
+      const baseMs = Date.UTC(2026, 10, 1, 8, 0, 0);
+      write({
+        mesgNum: Profile.MesgNum.FILE_ID,
+        type: 'activity',
+        manufacturer: 'garmin',
+        timeCreated: new Date(baseMs),
+      });
+      // 90 min con paso cada 10 s (540 puntos) a 3,3 m/s en llano
+      for (let i = 0; i <= 540; i++) {
+        const t = i * 10;
+        const hr = withDrift && t >= 42 * 60 ? 156 : 140; // +11 % de FC desde el min 42
+        write({
+          mesgNum: Profile.MesgNum.RECORD,
+          timestamp: new Date(baseMs + t * 1000),
+          distance: t * 3.3,
+          heartRate: hr,
+          enhancedAltitude: 100,
+        });
+      }
+      return encoder.close();
+    };
+    const drifted = parseActivityFile(buildLongRun(true))!;
+    expect(drifted.decoupling?.onsetS).toBeDefined();
+    expect(drifted.decoupling!.onsetS!).toBeGreaterThanOrEqual(42 * 60);
+    expect(drifted.decoupling?.onsetKm).toBeGreaterThan(8);
+
+    const steady = parseActivityFile(buildLongRun(false))!;
+    expect(steady.decoupling?.pct).toBeCloseTo(0, 1);
+    expect(steady.decoupling?.onsetS).toBeUndefined();
+  });
+
   it('funciona con FIT suelto sin GPS ni distancia (eje en minutos y sin parciales)', () => {
     const fit = makeSyntheticFit({ points: 10, stepS: 10, speedMs: 0, withGps: false, withHrv: false });
     const track = parseActivityFile(fit)!;

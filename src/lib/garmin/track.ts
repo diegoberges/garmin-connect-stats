@@ -54,10 +54,18 @@ export interface ActivityTrack {
   /** distancia "en llano equivalente" (m) y tiempo activo (s), para el ritmo ajustado por pendiente */
   gapDistanceM?: number;
   activeS?: number;
-  /** Desacoplamiento FC/ritmo ajustado entre 1.ª y 2.ª mitad (%), sin los 10 primeros minutos */
-  /** Desacoplamiento (caída de la eficiencia de la 1.ª a la 2.ª mitad, %) y, para la deriva cardiaca, la FC media
-   * (ppm) y la velocidad ajustada por pendiente (m/s) de cada mitad. */
-  decoupling?: { pct: number; durationS: number; hr1: number; hr2: number; speed1: number; speed2: number };
+  /** Desacoplamiento (caída de la eficiencia de la 1.ª a la 2.ª mitad, %), FC media (ppm) y velocidad ajustada
+   * por pendiente (m/s) de cada mitad, más el instante (`onsetS`/`onsetKm`) en que empieza el drift sostenido ≥ 5 %. */
+  decoupling?: {
+    pct: number;
+    durationS: number;
+    hr1: number;
+    hr2: number;
+    speed1: number;
+    speed2: number;
+    onsetS?: number;
+    onsetKm?: number;
+  };
   /** Segundos por velocidad ajustada por pendiente, en tramos de GAP_BUCKET m/s (para zonas de ritmo) */
   gapTimeBySpeed?: number[];
   /** VFC intra-sesión con los intervalos RR del FIT (si los hay) */
@@ -92,7 +100,7 @@ const TTL_MS = 60 * 60 * 1000; // una actividad terminada no cambia
  * Versión del procesado: súbela al cambiar lo que sale de `parseActivityFile`, para que la caché en memoria
  * (que en desarrollo sobrevive a los cambios de código) no sirva recorridos calculados con la versión anterior.
  */
-const TRACK_VERSION = 2;
+const TRACK_VERSION = 3;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const positive = (v: number | undefined) => (v !== undefined && v > 0 ? v : undefined);
@@ -355,6 +363,56 @@ function addGradeAdjusted(samples: Sample[]) {
   }
 }
 
+/** Velocidad ajustada y FC media ponderada por tiempo en movimiento (evita sesgo del Smart Recording). */
+function segmentStats(part: Sample[]): { hr: number; speed: number; ef: number } | undefined {
+  let dist = 0;
+  let moving = 0;
+  let hrSum = 0;
+  let hrTime = 0;
+  for (let i = 1; i < part.length; i++) {
+    const a = part[i - 1];
+    const b = part[i];
+    const dt = b.t - a.t;
+    const dd = b.gd! - a.gd!;
+    if (dt <= 0 || dt > 10 || dd / dt < 0.5) continue;
+    dist += dd;
+    moving += dt;
+    if (a.hr !== undefined && b.hr !== undefined) {
+      hrSum += ((a.hr + b.hr) / 2) * dt;
+      hrTime += dt;
+    } else if (b.hr !== undefined) {
+      hrSum += b.hr * dt;
+      hrTime += dt;
+    }
+  }
+  const hr = hrTime > 0 ? hrSum / hrTime : avg(part.map((s) => s.hr));
+  return hr && moving > 0 ? { hr, speed: dist / moving, ef: dist / moving / hr } : undefined;
+}
+
+/** Instante y km en que el EF cae ≥ 5 % frente a los 20 min de referencia durante al menos dos ventanas seguidas. */
+function findDriftOnset(body: Sample[], warmup: number): { onsetS?: number; onsetKm?: number } {
+  const lastT = body.at(-1)!.t;
+  if (lastT - warmup < 35 * 60) return {};
+  const ref = segmentStats(body.filter((s) => s.t >= warmup && s.t <= warmup + 20 * 60));
+  if (!ref?.ef) return {};
+  const dropAt = (t: number) => {
+    const win = segmentStats(body.filter((s) => s.t >= t - 600 && s.t <= t));
+    return win?.ef ? ((ref.ef - win.ef) / ref.ef) * 100 : undefined;
+  };
+  for (let t = warmup + 30 * 60; t + 120 <= lastT; t += 120) {
+    const d1 = dropAt(t);
+    const d2 = dropAt(t + 120);
+    if (d1 !== undefined && d2 !== undefined && d1 >= 5 && d2 >= 5) {
+      const sample = body.find((s) => s.t >= t);
+      return {
+        onsetS: Math.round(t),
+        onsetKm: sample?.d !== undefined ? sample.d / 1000 : undefined,
+      };
+    }
+  }
+  return {};
+}
+
 /** EF (velocidad ajustada ÷ FC) en la 1.ª frente a la 2.ª mitad del tiempo activo, sin calentamiento. */
 function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
   const last = samples.at(-1)!;
@@ -362,23 +420,8 @@ function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
   const body = samples.filter((s) => s.t >= warmup && s.gd !== undefined);
   if (body.length < 10 || last.t - warmup < 20 * 60) return undefined;
   const mid = (body[0].t + body.at(-1)!.t) / 2;
-  // Ritmo de cada mitad sobre el tiempo en movimiento (sin paradas ni huecos de más de 10 s, como las zonas de
-  // ritmo): con el tiempo total, una parada en la 2.ª mitad parecía que habías ido más lento
-  const half = (part: Sample[]) => {
-    const hr = avg(part.map((s) => s.hr));
-    let dist = 0;
-    let moving = 0;
-    for (let i = 1; i < part.length; i++) {
-      const dt = part[i].t - part[i - 1].t;
-      const dd = part[i].gd! - part[i - 1].gd!;
-      if (dt <= 0 || dt > 10 || dd / dt < 0.5) continue;
-      dist += dd;
-      moving += dt;
-    }
-    return hr && moving > 0 ? { hr, speed: dist / moving, ef: dist / moving / hr } : undefined;
-  };
-  const h1 = half(body.filter((s) => s.t <= mid));
-  const h2 = half(body.filter((s) => s.t >= mid));
+  const h1 = segmentStats(body.filter((s) => s.t <= mid));
+  const h2 = segmentStats(body.filter((s) => s.t >= mid));
   if (!h1?.ef || !h2?.ef) return undefined;
   return {
     pct: ((h1.ef - h2.ef) / h1.ef) * 100,
@@ -387,6 +430,7 @@ function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
     hr2: h2.hr,
     speed1: h1.speed,
     speed2: h2.speed,
+    ...findDriftOnset(body, warmup),
   };
 }
 

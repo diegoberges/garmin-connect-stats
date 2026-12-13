@@ -11,6 +11,7 @@ import {
   type HrParams,
   monotonyStrain,
   pmc,
+  polarizationIndex,
   todayModel,
   TODAY_WINDOW_DAYS,
   WARMUP_DAYS,
@@ -205,5 +206,22 @@ describe('cifras de hoy con ventana fija', () => {
 
   it('cubre un año más el calentamiento', () => {
     expect(todayModel(acts, today, HR)).toHaveLength(TODAY_WINDOW_DAYS + WARMUP_DAYS + 1);
+  });
+});
+
+describe('índice de polarización (Treff 2019)', () => {
+  it('distingue polarizada (PI > 2), piramidal y umbral/zona gris', () => {
+    const pol = polarizationIndex(800, 50, 150)!;
+    expect(pol.kind).toBe('polarized');
+    expect(pol.pi).toBeGreaterThan(2);
+
+    const pyr = polarizationIndex(800, 150, 50)!;
+    expect(pyr.kind).toBe('pyramidal');
+
+    const thr = polarizationIndex(550, 350, 100)!;
+    expect(thr.kind).toBe('threshold');
+
+    expect(polarizationIndex(900, 100, 0)?.pi).toBe(0);
+    expect(polarizationIndex(0, 0, 0)).toBeUndefined();
   });
 });
