@@ -13,6 +13,7 @@ import Collapsible from '../components/Collapsible.astro';
 import RelatedLink from '../components/RelatedLink.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import DataTable from '../components/DataTable.astro';
+import Glossary from '../components/Glossary.astro';
 import {
   clientFor,
   getActivities,
@@ -240,8 +241,37 @@ const PART_VALUE: Record<string, (v: number) => string> = {
 };
 const zText = (z: number) => `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1).replace('.', ',')} DE`;
 
-// ---------- Histórico de la alerta de fatiga por sueño ----------
+interface HoySignal {
+  label: string;
+  value: string;
+  state: SignalState;
+  detail: string;
+}
+
 const alertT = resolveThresholds(Astro.locals.settings.alert);
+
+function buildSleepSignal(): HoySignal | undefined {
+  if (lastNight?.sleepS === undefined) return undefined;
+  const sleepWarn = lowParts.some((p) => p.key === 'sleep') || lastNight.sleepS < alertT.lastNightH * 3600;
+  let refPart = `umbral alerta ${String(alertT.lastNightH).replace('.', ',')} h`;
+  if (settingsTarget) refPart = `objetivo ${String(settingsTarget).replace('.', ',')} h`;
+  else if (lastNight.sleepNeedS) refPart = `necesidad Garmin ${hoursMinutes(lastNight.sleepNeedS)}`;
+  let effPart = '';
+  if (lastNight.sleepS > 0 && lastNight.awakeS !== undefined) {
+    const eff = Math.round((lastNight.sleepS / (lastNight.sleepS + lastNight.awakeS)) * 100);
+    effPart = ` · eficiencia ${eff} %`;
+  }
+  return {
+    label: 'Sueño de anoche',
+    value: hoursMinutes(lastNight.sleepS),
+    state: sleepWarn ? 'warn' : 'ok',
+    detail: `${refPart}${effPart}`,
+  };
+}
+const sleepSignal = buildSleepSignal();
+const hoySignals: HoySignal[] = sleepSignal ? [...status.signals, sleepSignal] : status.signals;
+
+// ---------- Histórico de la alerta de fatiga por sueño ----------
 const alerts = alertHistory(all, addDays(today, -(VIEW_DAYS - 1)), today, alertT).reverse();
 
 // ---------- Recuperación (30 días con banda + estabilidad CV y perfil intra-noche) ----------
@@ -680,7 +710,7 @@ const TONE = {
           </div>
           <div class="space-y-4 max-lg:row-start-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <ul class="divide-y divide-border">
-              {status.signals.map((s) => (
+              {hoySignals.map((s) => (
                 <li class="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
                   <span
                     class:list={['mt-3 h-2.5 w-2.5 shrink-0 rounded-full', DOT[s.state]]}
@@ -709,7 +739,7 @@ const TONE = {
                     Disposición{readyDate !== today ? ' (datos de ayer)' : ''}
                   </h3>
                   <p class="tabular-nums">
-                    <span class="type-value">{ready.score}</span>
+                    <span class="type-readout">{ready.score}</span>
                     <span class="text-sm text-muted-foreground">/100</span>
                   </p>
                 </div>
@@ -743,11 +773,6 @@ const TONE = {
                     debajo. Orientativa: no es un modelo validado.
                   </p>
                 </Collapsible>
-                {form?.now && (
-                  <RelatedLink href="#forma" class="mt-1">
-                    Tu estado de forma (carga), aquí debajo
-                  </RelatedLink>
-                )}
               </div>
             )}
           </div>
@@ -764,7 +789,7 @@ const TONE = {
         </h2>
         <section
           id="alertas"
-          class:list={[card, 'grid scroll-mt-4 gap-6 p-4 lg:grid-cols-[14rem_1fr]']}
+          class:list={[card, 'grid scroll-mt-4 gap-6 p-5 lg:grid-cols-[14rem_1fr]']}
           aria-labelledby="alertas-titulo"
         >
           <dl class="grid grid-cols-2 content-start gap-4 lg:grid-cols-1">
@@ -900,7 +925,7 @@ const TONE = {
         </section>
 
         {regularity && regSpec && (
-          <section class:list={[card, 'grid gap-6 p-4 lg:grid-cols-[14rem_1fr]']} aria-labelledby="regularidad">
+          <section class:list={[card, 'grid gap-6 p-5 lg:grid-cols-[14rem_1fr]']} aria-labelledby="regularidad">
             <div>
               <h3 id="regularidad" class="type-card">
                 Regularidad del sueño
@@ -953,7 +978,7 @@ const TONE = {
         {nightProfile && (nightHrSpec || nightHrvSpec) && (
           <section
             id="anoche"
-            class:list={[card, 'grid scroll-mt-4 gap-6 p-4 lg:grid-cols-[14rem_1fr]']}
+            class:list={[card, 'grid scroll-mt-4 gap-6 p-5 lg:grid-cols-[14rem_1fr]']}
             aria-labelledby="anoche-titulo"
           >
             <div>
@@ -1370,20 +1395,28 @@ const TONE = {
             Métricas de Garmin con evidencia limitada: útiles para contexto, no para decidir.
           </p>
         </div>
-        <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-          <ChartCard title="Body Battery" subtitle="Rango diario mínimo–máximo (algoritmo propietario)" spec={bbSpec} />
-          <ChartCard
-            title="Activación fisiológica"
-            subtitle="El «estrés» de Garmin mide activación, no estrés psicológico. Lo más útil es el valor durante el sueño."
-            spec={stressSpec}
-          />
-          <ChartCard
-            title="Fases del sueño"
-            subtitle="Orientativas: el reloj de muñeca las estima con poca precisión"
-            spec={phasesSpec}
-          />
-        </div>
+        <Collapsible summary="Ver métricas de contexto (Body Battery, activación y fases del sueño)">
+          <div class="mt-3 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            <ChartCard
+              title="Body Battery"
+              subtitle="Rango diario mínimo–máximo (algoritmo propietario)"
+              spec={bbSpec}
+            />
+            <ChartCard
+              title="Activación fisiológica"
+              subtitle="El «estrés» de Garmin mide activación, no estrés psicológico. Lo más útil es el valor durante el sueño."
+              spec={stressSpec}
+            />
+            <ChartCard
+              title="Fases del sueño"
+              subtitle="Orientativas: el reloj de muñeca las estima con poca precisión"
+              spec={phasesSpec}
+            />
+          </div>
+        </Collapsible>
       </section>
+
+      <Glossary terms={['VFC', 'CV', 'DE', 'SJLsc', 'AFMV', 'Forma física', 'Fatiga', 'Frescura']} />
 
       <p class="text-xs text-muted-foreground">
         Estimaciones de bienestar basadas en estudios observacionales y en los sensores del reloj. No es un diagnóstico

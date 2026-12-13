@@ -1,0 +1,46 @@
+---
+/**
+ * Bloque contextual discreto hacia NoPetes (planificador externo de estrategia de carrera).
+ * Sigue DESIGN.md ("cuaderno de laboratorio": esquinas rectas, borde marcado y Orbitron + Geist Mono).
+ */
+import { card } from '../lib/ui';
+
+export const NOPETES_URL = 'https://nopetes.diegoberges.com/';
+
+interface Props {
+  /** Versión compacta incrustada dentro de otra tarjeta en lugar de tarjeta propia. */
+  compact?: boolean;
+  class?: string;
+}
+
+const { compact = false, class: className } = Astro.props;
+---
+
+<aside
+  aria-label="Planificador externo de estrategia de carrera"
+  class:list={[
+    'flex flex-wrap items-center justify-between gap-3 border-l-2 border-l-foreground',
+    compact ? 'border border-border bg-muted/30 px-3.5 py-3' : [card, 'p-4'],
+    className,
+  ]}
+>
+  <div class="min-w-0 space-y-0.5">
+    <p class="type-card text-foreground">NoPetes · Estrategia de carrera</p>
+    <p class="text-xs text-muted-foreground">
+      Calcula ritmos, parciales con desnivel y estrategia para tu próxima prueba.
+    </p>
+  </div>
+  <a
+    href={NOPETES_URL}
+    target="_blank"
+    rel="noopener noreferrer"
+    data-no-loading
+    class:list={[
+      'inline-flex shrink-0 items-center border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors',
+      compact ? 'bg-card' : 'bg-muted',
+      'hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-10',
+    ]}
+  >
+    Abrir NoPetes ↗
+  </a>
+</aside>

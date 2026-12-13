@@ -1,0 +1,51 @@
+---
+/**
+ * Glosario reutilizable de siglas y conceptos técnicos presentes en las páginas de Salud,
+ * Rendimiento, Competiciones y Detalle de actividad.
+ */
+import Collapsible from './Collapsible.astro';
+
+const TERMS = {
+  VO2máx: 'Oxígeno máximo que puedes usar (ml/kg/min). El estimado sale de tus carreras; el de Garmin, del reloj.',
+  VDOT: 'El VO2máx «efectivo» que da una marca según las tablas de Jack Daniels; sirve para predecir tiempos y zonas.',
+  TRIMP: 'Carga de una sesión según su duración y la FC (Banister, integrada por zonas cuando están disponibles).',
+  'Forma física': 'Tu carga media de 42 días (CTL): sube despacio con la constancia.',
+  Fatiga: 'Tu carga media de 7 días (ATL): sube y baja rápido.',
+  Frescura: 'Forma física menos fatiga, en % de la forma física (TSB).',
+  'A:C': 'Ratio agudo:crónico, fatiga entre forma física: detector de picos de carga (> 1,5, pico alto; orientativo).',
+  EF: 'Factor de eficiencia: metros por minuto divididos por la FC media.',
+  GAP: 'Ritmo ajustado por pendiente: el que llevarías en llano con el mismo esfuerzo (Minetti).',
+  Desacoplamiento: 'Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad de una tirada larga.',
+  Durabilidad: 'Capacidad de sostener el ritmo sin que derive la FC en tiradas largas (Jones/Smyth).',
+  PI: 'Índice de polarización de Treff (2019): por encima de 2,00 indica entrenamiento polarizado.',
+  Eddington: 'El mayor número E de días en que has corrido al menos E km.',
+  VFC: 'Variabilidad de la frecuencia cardiaca nocturna (RMSSD en ms): refleja recuperación del sistema nervioso autónomo.',
+  CV: 'Coeficiente de variación de 7 días de la VFC: mide si la respuesta nocturna es estable o errática.',
+  DE: 'Desviación estándar respecto a tu propia media móvil de los últimos 60 días.',
+  SJLsc:
+    'Jet lag social corregido por sueño (Jankowski): desfase horario real del fin de semana sin contar horas de recuperación.',
+  AFMV: 'Actividad física moderada-vigorosa diaria acumulada (referencia Ekelund 2016/2020).',
+  HRR: 'Caída de frecuencia cardiaca tras terminar o entre series: indicador orientativo de reactivación vagal.',
+} as const;
+
+export type GlossaryTerm = keyof typeof TERMS;
+
+interface Props {
+  terms: GlossaryTerm[];
+  summary?: string;
+  class?: string;
+}
+const { terms, summary = 'Siglas y términos de esta página', class: className } = Astro.props;
+const rows = terms.map((t) => [t, TERMS[t]] as const);
+---
+
+<Collapsible summary={summary} class:list={['max-w-[80ch]', className]}>
+  <dl class="grid gap-x-4 gap-y-2 text-xs sm:grid-cols-[8.5rem_1fr]">
+    {rows.map(([term, text]) => (
+      <>
+        <dt class="font-medium text-foreground">{term}</dt>
+        <dd class="text-muted-foreground">{text}</dd>
+      </>
+    ))}
+  </dl>
+</Collapsible>

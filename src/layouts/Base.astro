@@ -5,6 +5,7 @@ import SpeedInsights from '@vercel/speed-insights/astro';
 import ProfileMenu from '../components/ProfileMenu.astro';
 import LoadingIndicator from '../components/LoadingIndicator.astro';
 import SleepAlertBanner from '../components/SleepAlertBanner.astro';
+import { NOPETES_URL } from '../components/NoPetesCallout.astro';
 // Fuentes de la primera pantalla (solo latín, ~54 KB): se precargan para que lleguen antes de pintar y no se vea
 // primero la del sistema y luego el cambio. Son los mismos archivos que enlaza global.css (Vite los comparte).
 import geistMono from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
@@ -21,22 +22,21 @@ const { title } = Astro.props;
 const path = Astro.url.pathname;
 const hasKey = Boolean(Astro.locals.settings.garminApiKey);
 
+interface NavChild {
+  href: string;
+  label: string;
+  description: string;
+  external?: boolean;
+}
 interface NavItem {
   href: string;
   label: string;
   /** Si tiene hijos, se muestra como desplegable */
-  children?: { href: string; label: string; description: string }[];
+  children?: NavChild[];
 }
 const nav: NavItem[] = [
   { href: '/salud', label: 'Salud' },
-  {
-    href: '/rendimiento',
-    label: 'Rendimiento',
-    children: [
-      { href: '/rendimiento', label: 'Rendimiento', description: 'Carga, eficiencia, durabilidad y circuitos' },
-      { href: '/planificador', label: 'Planificador', description: 'Zonas de ritmo, parciales de carrera y tapering' },
-    ],
-  },
+  { href: '/rendimiento', label: 'Rendimiento' },
   {
     href: '/actividades',
     label: 'Actividades',
@@ -45,15 +45,21 @@ const nav: NavItem[] = [
       { href: '/competiciones', label: 'Competiciones', description: 'Las marcadas como competición en Garmin' },
       { href: '/comparador', label: 'Comparador', description: 'Compara tu volumen entre años' },
       { href: '/calidad', label: 'Calidad de datos', description: 'Duplicadas, con errores de GPS o FC imposible' },
+      {
+        href: NOPETES_URL,
+        label: 'NoPetes ↗',
+        description: 'Planificador de estrategia de carrera',
+        external: true,
+      },
     ],
   },
 ];
 const isActive = (href: string) => path === href || path.startsWith(`${href}/`);
 const itemActive = (item: NavItem) =>
-  item.children ? item.children.some((c) => isActive(c.href)) : isActive(item.href);
+  item.children ? item.children.some((c) => !c.external && isActive(c.href)) : isActive(item.href);
 const linkClass = (active: boolean) => [
-  'inline-flex min-h-10 items-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
-  'sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-sm',
+  'inline-flex min-h-10 items-center px-1.5 text-[11px] tracking-[0.03em] font-medium whitespace-nowrap transition-colors',
+  'sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-sm sm:tracking-[0.06em]',
   active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
 ];
 const dropdowns = nav.filter((i) => i.children);
@@ -101,7 +107,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
     <Analytics />
     <SpeedInsights />
   </head>
-  <body class="min-h-screen bg-background text-foreground antialiased">
+  <body class="flex min-h-screen flex-col bg-background text-foreground antialiased">
     <a
       href="#contenido"
       class="sr-only z-70 px-4 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
@@ -110,14 +116,11 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
       Saltar al contenido
     </a>
     <header class="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur-md">
-      <!-- En móvil, dos filas: perfil y tema arriba; las secciones a todo el ancho debajo (no caben en una) -->
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:flex-nowrap">
+      {/* Cabecera de una sola fila en móvil y escritorio con los 3 apartados principales */}
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:px-4 sm:py-2.5">
         <ProfileMenu />
-        <nav
-          aria-label="Principal"
-          class="order-last flex w-full min-w-0 items-center sm:order-none sm:ml-auto sm:w-auto"
-        >
-          <div class="flex min-w-0 flex-1 items-center justify-between gap-1 overflow-x-auto sm:justify-end">
+        <nav aria-label="Principal" class="flex min-w-0 items-center">
+          <div class="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
             {nav.map((item) =>
               item.children ? (
                 <button
@@ -128,10 +131,8 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
                   aria-controls={menuId(item)}
                   aria-expanded="false"
                 >
-                  {/* Siempre "Actividades": el título de la página ya dice cuál de ellas es, la activa se marca en el
-                      panel y así la barra no cambia de ancho (ni mueve Salud y Rendimiento) al cambiar de subpágina */}
                   {item.label}
-                  <svg class="h-3 w-3" fill="none" viewBox="0 0 10 6" aria-hidden="true">
+                  <svg class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 10 6" aria-hidden="true">
                     <path
                       stroke="currentColor"
                       stroke-linecap="round"
@@ -144,6 +145,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
               ) : (
                 <a
                   href={item.href}
+                  data-vista="keep"
                   class:list={linkClass(isActive(item.href))}
                   aria-current={isActive(item.href) ? 'page' : undefined}
                 >
@@ -158,26 +160,33 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
               id={menuId(item)}
               class="z-50 hidden w-64 border py-1 border-border bg-popover text-popover-foreground shadow-md"
             >
-              {item.children!.map((c) => (
-                <li>
-                  <a
-                    href={c.href}
-                    aria-current={isActive(c.href) ? 'page' : undefined}
-                    class:list={[
-                      'block px-4 py-2 hover:bg-accent hover:text-accent-foreground',
-                      isActive(c.href) && 'bg-accent',
-                    ]}
-                  >
-                    <span class:list={['block text-sm font-medium', isActive(c.href) && 'text-accent-foreground']}>
-                      {c.label}
-                    </span>
-                    {/* La descripción es texto de lectura: Geist Mono, sin las mayúsculas de Orbitron de la barra */}
-                    <span class="block font-sans text-xs tracking-normal normal-case text-muted-foreground">
-                      {c.description}
-                    </span>
-                  </a>
-                </li>
-              ))}
+              {item.children!.map((c) => {
+                const active = !c.external && isActive(c.href);
+                return (
+                  <li class:list={[c.external && 'mt-1 border-t border-border pt-1']}>
+                    <a
+                      href={c.href}
+                      data-vista={c.external ? undefined : 'keep'}
+                      target={c.external ? '_blank' : undefined}
+                      rel={c.external ? 'noopener noreferrer' : undefined}
+                      data-no-loading={c.external ? '' : undefined}
+                      aria-current={active ? 'page' : undefined}
+                      class:list={[
+                        'block px-4 py-2 hover:bg-accent hover:text-accent-foreground',
+                        active && 'bg-accent',
+                      ]}
+                    >
+                      <span class:list={['block text-sm font-medium', active && 'text-accent-foreground']}>
+                        {c.label}
+                      </span>
+                      {/* La descripción es texto de lectura: Geist Mono, sin las mayúsculas de Orbitron de la barra */}
+                      <span class="block font-sans text-xs tracking-normal normal-case text-muted-foreground">
+                        {c.description}
+                      </span>
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           ))}
         </nav>
@@ -200,9 +209,30 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
       </SleepAlertBanner>
     </div>
 
-    <main id="contenido" class="mx-auto max-w-6xl px-4 py-6">
+    <main id="contenido" class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
       <slot />
     </main>
+
+    <footer class="mt-8 border-t border-border">
+      <div
+        class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 text-xs text-muted-foreground"
+      >
+        <p>Garmin Connect Stats · tus datos en directo desde Garmin Connect</p>
+        <p>
+          ¿Preparas una carrera?{' '}
+          <a
+            href={NOPETES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-no-loading
+            class="font-[family-name:var(--font-display)] text-[11px] font-bold tracking-[0.06em] uppercase text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+          >
+            NoPetes ↗
+          </a>{' '}
+          · estrategia y ritmos de carrera
+        </p>
+      </div>
+    </footer>
 
     <LoadingIndicator />
 

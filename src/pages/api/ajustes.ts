@@ -48,7 +48,7 @@ async function saveKey(ctx: Ctx): Promise<Flash> {
 /** Límites de la altura (cm) que se acepta en el perfil. */
 const HEIGHT_CM = { min: 120, max: 230 };
 
-function saveSex(ctx: Ctx): Flash {
+function parseSexAndHeight(ctx: Ctx): Flash | undefined {
   const sex = ctx.form.get('sex');
   const heightRaw = textField(ctx.form, 'heightCm').trim().replace(',', '.');
   const height = Number(heightRaw);
@@ -62,12 +62,10 @@ function saveSex(ctx: Ctx): Flash {
   else delete ctx.settings.sex;
   if (heightRaw) ctx.settings.heightCm = Math.round(height);
   else delete ctx.settings.heightCm;
-  persist(ctx);
-  return { type: 'success', text: 'Perfil actualizado.' };
+  return undefined;
 }
 
-/** Umbrales de la alerta de sueño: solo números dentro de su rango; un campo vacío vuelve al de por defecto. */
-function saveAlert(ctx: Ctx): Flash {
+function parseAlertFields(ctx: Ctx): Flash | undefined {
   const alert: Partial<AlertThresholds> = {};
   for (const [key, { min, max }] of Object.entries(THRESHOLD_LIMITS) as [
     keyof AlertThresholds,
@@ -83,8 +81,32 @@ function saveAlert(ctx: Ctx): Flash {
   }
   if (Object.keys(alert).length) ctx.settings.alert = alert;
   else delete ctx.settings.alert;
+  return undefined;
+}
+
+function saveSex(ctx: Ctx): Flash {
+  const err = parseSexAndHeight(ctx);
+  if (err) return err;
+  persist(ctx);
+  return { type: 'success', text: 'Perfil actualizado.' };
+}
+
+/** Umbrales de la alerta de sueño: solo números dentro de su rango; un campo vacío vuelve al de por defecto. */
+function saveAlert(ctx: Ctx): Flash {
+  const err = parseAlertFields(ctx);
+  if (err) return err;
   persist(ctx);
   return { type: 'success', text: 'Umbrales de la alerta guardados.' };
+}
+
+/** Guarda perfil biométrico y umbrales en una sola operación atómica. */
+function savePrefs(ctx: Ctx): Flash {
+  const heightErr = parseSexAndHeight(ctx);
+  if (heightErr) return heightErr;
+  const alertErr = parseAlertFields(ctx);
+  if (alertErr) return alertErr;
+  persist(ctx);
+  return { type: 'success', text: 'Preferencias actualizadas.' };
 }
 
 function resetAlert(ctx: Ctx): Flash {
@@ -106,6 +128,7 @@ const ACTIONS = new Map<string, (ctx: Ctx) => Flash | Promise<Flash>>([
   ['save', saveKey],
   ['save-sex', saveSex],
   ['save-alert', saveAlert],
+  ['save-prefs', savePrefs],
   ['reset-alert', resetAlert],
   ['remove', removeKey],
 ]);

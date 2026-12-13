@@ -13,6 +13,8 @@ import ChartCard from '../components/ChartCard.astro';
 import Collapsible from '../components/Collapsible.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import RelatedLink from '../components/RelatedLink.astro';
+import NoPetesCallout from '../components/NoPetesCallout.astro';
+import Glossary from '../components/Glossary.astro';
 import DataTable from '../components/DataTable.astro';
 import RangeSelector from '../components/RangeSelector.astro';
 import YearCalendar from '../components/YearCalendar.astro';
@@ -390,25 +392,6 @@ const recordRows = BEST_EFFORT_DISTANCES.filter((d) => periodByDist.has(d) || al
   best: allTime.get(distance),
 }));
 /** "4 nov 2024": las marcas históricas pueden ser de otros años */
-/** Glosario del final de la página: cada sigla, en una frase */
-const GLOSSARY: [string, string][] = [
-  ['VO2máx', 'Oxígeno máximo que puedes usar (ml/kg/min). El estimado sale de tus carreras; el de Garmin, del reloj.'],
-  ['VDOT', 'El VO2máx «efectivo» que da una marca según las tablas de Jack Daniels; sirve para predecir tiempos.'],
-  ['TRIMP', 'Carga de una sesión según su duración y la FC (Banister, integrada por zonas cuando están disponibles).'],
-  ['Forma física', 'Tu carga media de 42 días: sube despacio con la constancia.'],
-  ['Fatiga', 'Tu carga media de 7 días: sube y baja rápido.'],
-  ['Frescura', 'Forma física menos fatiga, en % de la forma física (TSB).'],
-  [
-    'A:C',
-    'Ratio agudo:crónico, fatiga entre forma física: detector de picos de carga (> 1,5, pico alto; orientativo).',
-  ],
-  ['EF', 'Factor de eficiencia: metros por minuto divididos por la FC media.'],
-  ['GAP', 'Ritmo ajustado por pendiente: el que llevarías en llano con el mismo esfuerzo (Minetti).'],
-  ['Desacoplamiento', 'Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad de una tirada larga.'],
-  ['Durabilidad', 'Capacidad de sostener el ritmo sin que derive la FC en tiradas largas (Jones/Smyth).'],
-  ['PI', 'Índice de polarización de Treff (2019): por encima de 2,00 indica entrenamiento polarizado.'],
-  ['Eddington', 'El mayor número E de días en que has corrido al menos E km.'],
-];
 const yearDate = (d: string) => `${shortDate(d)} ${d.slice(0, 4)}`;
 /** Todas las marcas de 12 meses son también las históricas: las columnas Histórica y Diferencia solo repetirían */
 const allRecords =
@@ -742,6 +725,20 @@ if (nowP?.formPct !== undefined) {
   });
 }
 const progress = progressVerdict(progressItems.map((i) => i.dir));
+const READINESS_STATUS_CLS: Record<'ready' | 'building' | 'low', string> = {
+  ready: 'text-green-400',
+  building: 'text-foreground',
+  low: 'text-amber-300',
+};
+function progressCardBorder(): string {
+  const dirs = progressItems.map((i) => i.dir).filter((d): d is ProgressDir => d !== undefined);
+  const up = dirs.filter((d) => d === 'better').length;
+  const down = dirs.filter((d) => d === 'worse').length;
+  if (up > 0 && down === 0) return 'border-l-green-500';
+  if (down > 0 && up === 0) return 'border-l-amber-400';
+  return 'border-l-muted-foreground';
+}
+const progressBorder = progressCardBorder();
 
 const sectionTitle = 'type-section';
 ---
@@ -783,10 +780,9 @@ const sectionTitle = 'type-section';
     <ErrorState error={error} />
   ) : (
     <div class="space-y-8">
-      {/* ---------- ¿Estás mejorando? ----------
-          Sin borde de estado: el veredicto se dice en texto (el estado de forma de hoy, con color, está en Salud) */}
+      {/* ---------- ¿Estás mejorando? ---------- */}
       {progressItems.length > 0 && (
-        <section class:list={[card, 'p-5']} aria-labelledby="progreso">
+        <section class:list={[card, 'border-l-4 p-5', progressBorder]} aria-labelledby="progreso">
           <h2 id="progreso" class={sectionTitle}>
             ¿Estás mejorando?
           </h2>
@@ -841,7 +837,7 @@ const sectionTitle = 'type-section';
         </div>
 
         {efShown.length >= 2 && paceRefSpec ? (
-          <section class:list={[card, 'min-w-0 p-4']}>
+          <section class:list={[card, 'min-w-0 p-5']}>
             <div id="ritmo-fc" class="flex scroll-mt-4 flex-wrap items-baseline justify-between gap-2">
               <h3 class="type-card">Ritmo a {refHr} ppm</h3>
               {efChange !== undefined && (
@@ -900,13 +896,13 @@ const sectionTitle = 'type-section';
             </details>
           </section>
         ) : (
-          <p class:list={[card, 'p-4 text-sm text-muted-foreground']}>
+          <p class:list={[card, 'p-5 text-sm text-muted-foreground']}>
             Hacen falta al menos 2 rodajes suaves en el periodo para ver la tendencia de eficiencia.
           </p>
         )}
 
         {activeCircuit && circuitSpec && (
-          <section id="circuitos" class:list={[card, 'min-w-0 scroll-mt-4 p-4']}>
+          <section id="circuitos" class:list={[card, 'min-w-0 scroll-mt-4 p-5']}>
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 class="type-card">Circuitos de control · {activeCircuit.name}</h3>
@@ -970,7 +966,7 @@ const sectionTitle = 'type-section';
         )}
 
         <div class="grid gap-6 lg:grid-cols-2">
-          <section id="desacoplamiento" class:list={[card, 'min-w-0 scroll-mt-4 p-4']}>
+          <section id="desacoplamiento" class:list={[card, 'min-w-0 scroll-mt-4 p-5']}>
             <h3 class="type-card">Durabilidad y desacoplamiento · tiradas largas</h3>
             <p class="text-sm text-muted-foreground">
               Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad (y desde qué minuto arranca la deriva). Por debajo del 5
@@ -1030,7 +1026,7 @@ const sectionTitle = 'type-section';
             )}
           </section>
 
-          <section class:list={[card, 'min-w-0 p-4']}>
+          <section class:list={[card, 'min-w-0 p-5']}>
             <h3 class="type-card">Predicción de carrera · marcas de 12 meses</h3>
             {vdotBase ? (
               <>
@@ -1114,16 +1110,7 @@ const sectionTitle = 'type-section';
                           <th scope="row" class="py-1.5 text-left font-medium">
                             {row.label}
                           </th>
-                          <td
-                            class:list={[
-                              'py-1.5 text-right font-semibold',
-                              row.status === 'ready'
-                                ? 'text-green-400'
-                                : row.status === 'building'
-                                  ? 'text-foreground'
-                                  : 'text-amber-300',
-                            ]}
-                          >
+                          <td class:list={['py-1.5 text-right font-semibold', READINESS_STATUS_CLS[row.status]]}>
                             {row.pct} %
                           </td>
                           <td class="py-1.5 text-right text-muted-foreground">
@@ -1137,16 +1124,6 @@ const sectionTitle = 'type-section';
                     </tbody>
                   </table>
                 </Collapsible>
-                {/* Una sola predicción a la vista (la de tus marcas); la de la FC, plegada como contraste */}
-                {fisio10k && marks10k && (
-                  <Collapsible summary="Otra estimación: con tu VO2máx estimado" class="mt-1">
-                    <p class="max-w-[80ch] text-xs text-muted-foreground">
-                      Según tu VO2máx estimado (media de 28 días), el 10K saldría en{' '}
-                      <b class="text-foreground tabular-nums">{duration(fisio10k)}</b>
-                      {gapText}
-                    </p>
-                  </Collapsible>
-                )}
                 {cs && (
                   <p class="mt-3 text-sm">
                     <span class="text-muted-foreground">Velocidad crítica (≈ ritmo umbral):</span>{' '}
@@ -1163,33 +1140,45 @@ const sectionTitle = 'type-section';
                     </span>
                   </p>
                 )}
-                <Collapsible summary="Cómo se calcula" class="mt-2">
-                  <p class="text-xs text-muted-foreground">
-                    Predicciones de mejores tramos dentro de entrenos, no de carreras. Hasta 10K el VDOT suele acertar;
-                    en media y maratón, los corredores con bajo volumen semanal rinden por debajo del teórico (Vickers y
-                    Vertosick 2016; Emig y Peltonen 2020), por eso se ajusta según tus {km(weeklyKm8)} km/sem recientes.
-                  </p>
-                </Collapsible>
-                {curveDistances.length >= 2 && (
-                  <Collapsible summary="Curva de marcas" class="mt-1">
+                <Collapsible summary="Contraste por VO2máx, metodología y curva de marcas" class="mt-2">
+                  <div class="space-y-2">
+                    {fisio10k && marks10k && (
+                      <p class="max-w-[80ch] text-xs text-muted-foreground">
+                        Según tu VO2máx estimado (media de 28 días), el 10K saldría en{' '}
+                        <b class="text-foreground tabular-nums">{duration(fisio10k)}</b>
+                        {gapText}.
+                      </p>
+                    )}
                     <p class="text-xs text-muted-foreground">
-                      Ritmo de tu mejor tramo en cada distancia: cuanto más plana, mejor aguantas el ritmo al alargar.
+                      Predicciones de mejores tramos dentro de entrenos, no de carreras. Hasta 10K el VDOT suele
+                      acertar; en media y maratón, los corredores con bajo volumen semanal rinden por debajo del teórico
+                      (Vickers y Vertosick 2016; Emig y Peltonen 2020), por eso se ajusta según tus {km(weeklyKm8)}{' '}
+                      km/sem recientes.
                     </p>
-                    <figure
-                      class="mt-2 w-full min-w-0"
-                      data-chart={JSON.stringify(curveSpec)}
-                      aria-label="Curva de marcas"
-                      style="min-height:240px"
-                    />
-                    <DataTable title="Curva de marcas" spec={curveSpec} categoryLabel="Distancia" />
-                  </Collapsible>
-                )}
+                    {curveDistances.length >= 2 && (
+                      <div class="pt-1">
+                        <p class="text-xs text-muted-foreground">
+                          Curva de marcas: ritmo de tu mejor tramo en cada distancia (cuanto más plana, mejor aguantas
+                          el ritmo al alargar).
+                        </p>
+                        <figure
+                          class="mt-2 w-full min-w-0"
+                          data-chart={JSON.stringify(curveSpec)}
+                          aria-label="Curva de marcas"
+                          style="min-height:240px"
+                        />
+                        <DataTable title="Curva de marcas" spec={curveSpec} categoryLabel="Distancia" />
+                      </div>
+                    )}
+                  </div>
+                </Collapsible>
               </>
             ) : (
               <p class="py-6 text-center text-sm text-muted-foreground">
                 Hace falta una marca de 5 km o más en los últimos 12 meses.
               </p>
             )}
+            <NoPetesCallout compact class="mt-4" />
           </section>
         </div>
 
@@ -1246,7 +1235,7 @@ const sectionTitle = 'type-section';
           Constancia y volumen
         </h2>
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
-          <div class:list={[card, 'p-4']}>
+          <div class:list={[card, 'p-5']}>
             <p class="type-label">Número de Eddington (carrera)</p>
             <p class="mt-1 type-kpi">{edd.value}</p>
             <p class="mt-1 text-xs text-muted-foreground">
@@ -1254,7 +1243,7 @@ const sectionTitle = 'type-section';
               {edd.toNext === 1 ? 'día más' : 'días más'} de {edd.value + 1} km o más.
             </p>
           </div>
-          <div class:list={[card, 'p-4']}>
+          <div class:list={[card, 'p-5']}>
             <p class="type-label">Racha de días con actividad</p>
             {/* La unidad, pequeña (como en StatCard): así la cifra LED no se parte en dos líneas en móvil */}
             <p class="mt-1 type-kpi whitespace-nowrap">
@@ -1279,7 +1268,7 @@ const sectionTitle = 'type-section';
             </p>
           </div>
           {/* En móvil (2 columnas) la tercera ocupa la fila entera en vez de dejar media vacía */}
-          <div class:list={[card, 'p-4 max-lg:col-span-2']}>
+          <div class:list={[card, 'p-5 max-lg:col-span-2']}>
             <p class="type-label">Semanas seguidas corriendo</p>
             <p class="mt-1 type-kpi whitespace-nowrap">
               {streak.currentWeeks.length ? (
@@ -1327,7 +1316,7 @@ const sectionTitle = 'type-section';
                 const groups = SPORT_GROUPS.filter((g) => period.current.has(g.group) || period.previous.has(g.group));
                 const captionId = `volumen-${period.label.toLowerCase()}`;
                 return (
-                  <section class:list={[card, 'min-w-0 p-4']} aria-labelledby={captionId}>
+                  <section class:list={[card, 'min-w-0 p-5']} aria-labelledby={captionId}>
                     <h4 id={captionId} class="type-card">
                       {period.label} en curso
                     </h4>
@@ -1437,7 +1426,7 @@ const sectionTitle = 'type-section';
             />
           </div>
         </div>
-        <section class:list={[card, 'min-w-0 p-4']}>
+        <section class:list={[card, 'min-w-0 p-5']}>
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h3 class="type-card">Forma física, fatiga y frescura</h3>
             <p class="text-xs text-muted-foreground">
@@ -1564,7 +1553,7 @@ const sectionTitle = 'type-section';
           </a>
         </div>
         <div class="grid gap-6 lg:grid-cols-[1fr_2fr]">
-          <div class:list={[card, 'space-y-5 p-4']}>
+          <div class:list={[card, 'space-y-5 p-5']}>
             <div>
               <h3 class="type-card">Esta semana</h3>
               <p class="text-xs text-muted-foreground">
@@ -1622,7 +1611,7 @@ const sectionTitle = 'type-section';
           />
         </div>
 
-        <section id="marcas" class:list={[card, 'min-w-0 scroll-mt-4 p-4']}>
+        <section id="marcas" class:list={[card, 'min-w-0 scroll-mt-4 p-5']}>
           <h3 class="type-card">Mejores marcas</h3>
           <p class="max-w-[80ch] text-sm text-muted-foreground">
             Mejor tramo dentro de cualquier carrera en los últimos 12 meses (desde el {shortDate(yearAgo)}{' '}
@@ -1748,16 +1737,23 @@ const sectionTitle = 'type-section';
       </section>
 
       {/* ---------- Glosario: las siglas de la página, en un solo sitio ---------- */}
-      <Collapsible summary="Siglas y términos de esta página" class="max-w-[80ch]">
-        <dl class="grid gap-x-4 gap-y-2 text-xs sm:grid-cols-[8rem_1fr]">
-          {GLOSSARY.map(([term, text]) => (
-            <>
-              <dt class="font-medium text-foreground">{term}</dt>
-              <dd class="text-muted-foreground">{text}</dd>
-            </>
-          ))}
-        </dl>
-      </Collapsible>
+      <Glossary
+        terms={[
+          'VO2máx',
+          'VDOT',
+          'TRIMP',
+          'Forma física',
+          'Fatiga',
+          'Frescura',
+          'A:C',
+          'EF',
+          'GAP',
+          'Desacoplamiento',
+          'Durabilidad',
+          'PI',
+          'Eddington',
+        ]}
+      />
     </div>
   )}
 </Base>

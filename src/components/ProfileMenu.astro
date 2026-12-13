@@ -53,7 +53,7 @@ const redirectTo = Astro.url.pathname;
   <button
     id="profile-toggle"
     type="button"
-    class="flex items-center gap-2 py-1 pr-2 pl-1 text-sm font-medium hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+    class="flex items-center gap-1.5 py-1 pr-1.5 pl-0.5 text-sm font-medium hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none sm:gap-2 sm:pr-2 sm:pl-1"
     aria-haspopup="dialog"
     aria-expanded="false"
     aria-controls="profile-menu"
@@ -119,13 +119,29 @@ const redirectTo = Astro.url.pathname;
           />
         )}
       </span>
-      <div class="min-w-0">
+      <div class="min-w-0 flex-1">
         <p class="truncate font-semibold">{name}</p>
         {profile.displayName && profile.fullName && (
           <p class="truncate text-sm text-muted-foreground">@{profile.displayName}</p>
         )}
         {profile.timeZone && <p class="truncate text-xs text-muted-foreground">{profile.timeZone}</p>}
       </div>
+      <button
+        id="profile-close"
+        type="button"
+        aria-label="Cerrar menú de perfil"
+        class="-mr-1 ml-auto flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <svg class="h-4 w-4" fill="none" viewBox="0 0 14 14" aria-hidden="true">
+          <path
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="m1 1 12 12M13 1 1 13"
+          />
+        </svg>
+      </button>
     </div>
     <div class="space-y-4 p-4">
       {flash && (
@@ -219,20 +235,20 @@ const redirectTo = Astro.url.pathname;
 
       {/* Sin key, solo se pide la key: el perfil y los umbrales de la alerta no sirven de nada hasta tener datos */}
       {connected ? (
-        <>
-          {/* Datos del perfil */}
-          <section class="border-t pt-4 border-border">
-            <h2 class="text-sm font-semibold">Perfil</h2>
-            <form
-              method="post"
-              action="/api/ajustes"
-              class="mt-2 grid grid-cols-[1fr_6rem] items-end gap-2"
-              data-loading="Guardando tu perfil…"
-            >
-              <input type="hidden" name="action" value="save-sex">
-              <input type="hidden" name="redirect" value={redirectTo}>
+        <section class="border-t pt-4 border-border">
+          <h2 class="text-sm font-semibold">Preferencias y alertas</h2>
+          <form
+            id="profile-prefs-form"
+            method="post"
+            action="/api/ajustes"
+            class="mt-2 space-y-4"
+            data-loading="Guardando tus preferencias…"
+          >
+            <input type="hidden" name="action" value="save-prefs" />
+            <input type="hidden" name="redirect" value={redirectTo} />
+            <div class="grid grid-cols-[1fr_6.5rem] items-end gap-2">
               <label class="min-w-0 text-xs text-muted-foreground">
-                Sexo (para comparar tu VO2máx con tu grupo de edad y para la carga)
+                Sexo (para VO2máx y carga)
                 <select
                   name="sex"
                   class="mt-1 block w-full border p-2 text-base sm:text-sm shadow-xs focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30"
@@ -249,86 +265,86 @@ const redirectTo = Astro.url.pathname;
                 </select>
               </label>
               <label class="text-xs text-muted-foreground">
-                Altura (cm), para el IMC
+                Altura cm (120–230)
                 <input
+                  id="pref-heightCm"
                   name="heightCm"
                   type="text"
                   inputmode="numeric"
                   autocomplete="off"
+                  data-min="120"
+                  data-max="230"
                   value={heightCm ?? ''}
                   placeholder="175"
                   class="mt-1 block w-full border p-2 text-base sm:text-sm shadow-xs focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30 text-right tabular-nums placeholder:text-muted-foreground"
-                >
+                />
               </label>
-              <div class="col-span-2 flex justify-end">
-                <button
-                  type="submit"
-                  class="shrink-0 border px-3 py-2 text-sm font-medium border-input hover:bg-accent hover:text-accent-foreground"
-                >
-                  Guardar
-                </button>
+            </div>
+            <div class="border-t border-border pt-3">
+              <p class="text-xs font-medium text-foreground">Alerta de fatiga por sueño</p>
+              <p class="mt-0.5 text-xs text-muted-foreground">Vacío = valor por defecto. Umbrales orientativos.</p>
+              <div class="mt-2 grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1.5 text-xs">
+                {alertFields.map((f) => {
+                  const lim = THRESHOLD_LIMITS[f.key];
+                  const minStr = String(lim.min).replace('.', ',');
+                  const maxStr = String(lim.max).replace('.', ',');
+                  return (
+                    <>
+                      <label for={`alert-${f.key}`} class="text-muted-foreground">
+                        {f.label}
+                        <span class="block text-[11px] text-muted-foreground/75">
+                          ({minStr}–{maxStr})
+                        </span>
+                      </label>
+                      <span class="flex items-center gap-1">
+                        <input
+                          id={`alert-${f.key}`}
+                          name={f.key}
+                          type="text"
+                          inputmode="decimal"
+                          autocomplete="off"
+                          data-min={lim.min}
+                          data-max={lim.max}
+                          value={savedAlert[f.key]?.toString().replace('.', ',') ?? ''}
+                          placeholder={f.placeholder}
+                          aria-describedby={`alert-${f.key}-range`}
+                          class="w-16 border p-1.5 text-right text-base tabular-nums sm:text-sm shadow-xs placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30"
+                        />
+                        <span class="w-7 text-muted-foreground">{f.unit}</span>
+                        <span id={`alert-${f.key}-range`} class="sr-only">
+                          {`Entre ${minStr} y ${maxStr}`}
+                        </span>
+                      </span>
+                    </>
+                  );
+                })}
               </div>
-            </form>
-          </section>
-
-          {/* Umbrales de la alerta de fatiga por sueño */}
-          <section class="border-t pt-4 border-border">
-            <h2 class="text-sm font-semibold">Alerta de fatiga por sueño</h2>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Umbrales orientativos. Deja un campo vacío para usar el valor por defecto (el que se ve en gris).
-            </p>
+            </div>
+            <p id="profile-prefs-error" class="hidden text-xs text-red-400" role="alert"></p>
+            <div class="flex items-center justify-end gap-3">
+              <button
+                type="submit"
+                class="border px-3 py-2 text-sm font-medium bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+              >
+                Guardar preferencias
+              </button>
+            </div>
+          </form>
+          {hasCustomAlert && (
             <form
               method="post"
               action="/api/ajustes"
-              class="mt-2 grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1.5 text-xs"
-              data-loading="Guardando los umbrales…"
+              class="mt-2 flex justify-end"
+              data-loading="Restableciendo los umbrales…"
             >
-              <input type="hidden" name="action" value="save-alert">
-              <input type="hidden" name="redirect" value={redirectTo}>
-              {alertFields.map((f) => (
-                <>
-                  <label for={`alert-${f.key}`} class="text-muted-foreground">
-                    {f.label}
-                  </label>
-                  <span class="flex items-center gap-1">
-                    <input
-                      id={`alert-${f.key}`}
-                      name={f.key}
-                      type="text"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      value={savedAlert[f.key]?.toString().replace('.', ',') ?? ''}
-                      placeholder={f.placeholder}
-                      aria-describedby={`alert-${f.key}-range`}
-                      class="w-16 border p-1.5 text-right text-base tabular-nums sm:text-sm shadow-xs placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring text-foreground border-input bg-input/30"
-                    >
-                    <span class="w-7 text-muted-foreground">{f.unit}</span>
-                    <span id={`alert-${f.key}-range`} class="sr-only">
-                      {`Entre ${String(THRESHOLD_LIMITS[f.key].min).replace('.', ',')} y ${String(THRESHOLD_LIMITS[f.key].max).replace('.', ',')}`}
-                    </span>
-                  </span>
-                </>
-              ))}
-              <div class="col-span-2 mt-1 flex justify-end">
-                <button
-                  type="submit"
-                  class="border px-3 py-1.5 text-sm font-medium border-input hover:bg-accent hover:text-accent-foreground"
-                >
-                  Guardar
-                </button>
-              </div>
+              <input type="hidden" name="action" value="reset-alert" />
+              <input type="hidden" name="redirect" value={redirectTo} />
+              <button type="submit" class="text-xs hover:underline text-muted-foreground">
+                Restablecer umbrales por defecto
+              </button>
             </form>
-            {hasCustomAlert && (
-              <form method="post" action="/api/ajustes" class="mt-1" data-loading="Restableciendo los umbrales…">
-                <input type="hidden" name="action" value="reset-alert" />
-                <input type="hidden" name="redirect" value={redirectTo} />
-                <button type="submit" class="text-xs hover:underline text-muted-foreground">
-                  Restablecer los valores por defecto
-                </button>
-              </form>
-            )}
-          </section>
-        </>
+          )}
+        </section>
       ) : (
         <p class="border-t pt-4 text-xs border-border text-muted-foreground">
           Al conectar podrás indicar tu sexo y altura (para el VO2máx, la carga y el IMC) y ajustar la alerta de fatiga
@@ -367,12 +383,71 @@ const redirectTo = Astro.url.pathname;
 
   const toggle = document.getElementById('profile-toggle')!;
   const panel = document.getElementById('profile-menu')!;
+  const closeBtn = document.getElementById('profile-close');
 
   const menu = new Dropdown(panel, toggle, {
     placement: 'bottom-start',
     offsetDistance: 8,
-    onShow: () => toggle.setAttribute('aria-expanded', 'true'),
+    onShow: () => {
+      toggle.setAttribute('aria-expanded', 'true');
+      panel.scrollTop = 0;
+    },
     onHide: () => toggle.setAttribute('aria-expanded', 'false'),
+  });
+
+  closeBtn?.addEventListener('click', () => {
+    menu.hide();
+    toggle.focus();
+  });
+
+  // Trampa de foco y Escape dentro del diálogo de perfil mientras esté abierto
+  panel.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      menu.hide();
+      toggle.focus();
+      return;
+    }
+    if (ev.key !== 'Tab') return;
+    const focusables = [
+      ...panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled])',
+      ),
+    ].filter((el) => el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables.at(-1)!;
+    if (ev.shiftKey && document.activeElement === first) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && document.activeElement === last) {
+      ev.preventDefault();
+      first.focus();
+    }
+  });
+
+  // Validación previa en preferencias (acepta coma decimal)
+  const prefsForm = document.getElementById('profile-prefs-form') as HTMLFormElement | null;
+  const prefsErr = document.getElementById('profile-prefs-error');
+  prefsForm?.addEventListener('submit', (ev) => {
+    const inputs = prefsForm.querySelectorAll<HTMLInputElement>('input[data-min][data-max]');
+    for (const inp of inputs) {
+      const raw = inp.value.trim().replace(',', '.');
+      if (!raw) continue;
+      const v = Number(raw);
+      const min = Number(inp.dataset.min);
+      const max = Number(inp.dataset.max);
+      if (!Number.isFinite(v) || v < min || v > max) {
+        ev.preventDefault();
+        if (prefsErr) {
+          prefsErr.textContent = `Revisa los valores: deben estar entre ${String(min).replace('.', ',')} y ${String(max).replace('.', ',')}.`;
+          prefsErr.classList.remove('hidden');
+        }
+        inp.focus();
+        return;
+      }
+    }
+    prefsErr?.classList.add('hidden');
   });
 
   // Enlaces "Conectar"/"Comprobar la conexión" del resto de páginas abren el menú
@@ -384,9 +459,10 @@ const redirectTo = Astro.url.pathname;
     panel.querySelector<HTMLInputElement>('#garminApiKey')?.focus();
   });
 
-  // Tras guardar/eliminar la key se vuelve con #perfil: abrir y limpiar el hash
+  // Tras guardar/eliminar la key se vuelve con #perfil: abrir, subir al banner y limpiar el hash
   if (location.hash === '#perfil') {
     menu.show();
+    panel.scrollTop = 0;
     history.replaceState(null, '', location.pathname);
   }
 </script>

@@ -67,6 +67,13 @@ function signed(v: number): string {
 {failed && (
   <p class="mx-auto max-w-6xl px-4 pt-2 text-xs text-muted-foreground">
     No se ha podido comprobar la alerta de fatiga por sueño.
+    <button
+      type="button"
+      onclick="location.reload()"
+      class="ml-2 text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+    >
+      Reintentar
+    </button>
   </p>
 )}
 {alert && (
@@ -74,12 +81,12 @@ function signed(v: number): string {
     <section
       aria-labelledby="alerta-sueno-titulo"
       class:list={[
-        'border border-l-4 p-4 bg-card text-card-foreground',
+        'border border-l-4 p-5 bg-card text-card-foreground',
         high ? 'border-l-red-500 border-border' : 'border-l-amber-400 border-border',
       ]}
     >
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id="alerta-sueno-titulo" class="font-semibold">
+        <h2 id="alerta-sueno-titulo" class="type-card">
           Fatiga por sueño{' '}
           <span class:list={['chip ml-1 align-middle', high ? 'chip-alert' : 'chip-warn']}>
             {high ? 'Nivel alto' : 'Aviso'}
