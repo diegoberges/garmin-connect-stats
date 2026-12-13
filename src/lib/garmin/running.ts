@@ -1,6 +1,6 @@
 import { unwrap, type GarminClient } from './client';
 import { BEST_EFFORT_DISTANCES } from './types';
-import type { ActivityExtra, ApiActivity, ApiHrZones, ApiVo2, HrZones, Activity, Vo2Point } from './types';
+import type { Activity, ActivityExtra, ApiActivity, ApiHrZones, ApiVo2, HrReference, HrZones, Vo2Point } from './types';
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const PAGE = 100;
@@ -20,6 +20,9 @@ export function mapActivity(a: ApiActivity): Activity {
     movingS,
     elapsedS: num(a.elapsedDuration),
     paceSPerKm: distanceKm > 0.05 && movingS > 0 ? movingS / distanceKm : undefined,
+    avgGapSpeedMs: num(a.avgGradeAdjustedSpeed),
+    lthrBpm: num(a.lactateThresholdBpm),
+    ltSpeedMs: num(a.getlactateThresholdSpeed),
     avgHr: num(a.averageHR),
     maxHr: num(a.maxHR),
     elevationGainM: num(a.elevationGain),
@@ -37,6 +40,8 @@ export function mapActivity(a: ApiActivity): Activity {
     isPr: a.pr === true,
     startLat: num(a.startLatitude),
     startLon: num(a.startLongitude),
+    endLat: num(a.endLatitude),
+    endLon: num(a.endLongitude),
     bestEfforts: Object.fromEntries(
       BEST_EFFORT_DISTANCES.map((m) => [m, num((a as Record<string, unknown>)[`fastestSplit_${m}`])]).filter(
         ([, s]) => s !== undefined,
@@ -107,6 +112,22 @@ export async function getActivities(
   return all.sort((a, b) => b.startLocal.localeCompare(a.startLocal));
 }
 
+function sensorInfo(
+  sensors?: {
+    antplusDeviceType?: string;
+    bleDeviceType?: string;
+    localDeviceType?: string;
+    productName?: string;
+  }[],
+): Pick<ActivityExtra, 'hrSource' | 'hrSensorName'> {
+  if (!sensors?.length) return {};
+  const strap = sensors.find((sn) => sn.antplusDeviceType === 'HEART_RATE' || sn.bleDeviceType === 'HEART_RATE');
+  if (strap) return { hrSource: 'strap', ...(strap.productName ? { hrSensorName: strap.productName } : {}) };
+  const wrist = sensors.find((sn) => sn.localDeviceType === 'WHR');
+  if (wrist) return { hrSource: 'wrist' };
+  return {};
+}
+
 /** El listado ya trae todo lo que usamos; el detalle no aporta zonas ni splits por km. */
 export async function getActivity(
   client: GarminClient,
@@ -147,6 +168,8 @@ export async function getActivity(
       avgPower: num(s.averagePower),
       normPower: num(s.normalizedPower),
       maxPower: num(s.maxPower),
+      recoveryHr: num(s.recoveryHeartRate),
+      ...sensorInfo(detail.metadataDTO?.sensors),
     },
   };
 }
@@ -164,20 +187,41 @@ export async function getHrZones(
     floors: [z.zone1Floor, z.zone2Floor, z.zone3Floor, z.zone4Floor, z.zone5Floor].map((v) => num(v) ?? 0),
     maxHr: num(z.maxHeartRateUsed),
     restingHr: num(z.restingHeartRateUsed),
+    ...(z.trainingMethod ? { trainingMethod: z.trainingMethod } : {}),
+    ...(num(z.lactateThresholdHeartRateUsed) ? { lthr: num(z.lactateThresholdHeartRateUsed) } : {}),
   };
+}
+
+function validFloors(z: ApiHrZones[number] | undefined): number[] | undefined {
+  if (!z) return undefined;
+  const raw = [z.zone1Floor, z.zone2Floor, z.zone3Floor, z.zone4Floor, z.zone5Floor].map(num);
+  if (raw.some((v): v is undefined => v === undefined || v <= 0)) return undefined;
+  const floors = raw as number[];
+  return floors.every((v, i) => i === 0 || floors[i - 1] < v) ? floors : undefined;
 }
 
 /**
  * FC en reposo y máxima para el TRIMP de Banister: las de la configuración de zonas general de Garmin
  * (no por deporte). Son las de hoy: no hay histórico de zonas, así que se aplican a todas las fechas.
  */
-export async function getHrReference(client: GarminClient): Promise<{ restingHr: number; maxHr: number } | undefined> {
+export async function getHrReference(client: GarminClient): Promise<HrReference | undefined> {
   const data = (await unwrap(client.GET('/biometric-service/heartRateZones/v2', {}))) as ApiHrZones;
   const list = Array.isArray(data) ? data : [];
   const z = list.find((x) => x.sport === 'DEFAULT') ?? list[0];
   const restingHr = num(z?.restingHeartRateUsed);
   const maxHr = num(z?.maxHeartRateUsed);
-  return restingHr && maxHr && maxHr > restingHr ? { restingHr, maxHr } : undefined;
+  if (!restingHr || !maxHr || maxHr <= restingHr) return undefined;
+  const floors = validFloors(z);
+  const trainingMethod = typeof z?.trainingMethod === 'string' && z.trainingMethod ? z.trainingMethod : undefined;
+  const lthrVal = num(z?.lactateThresholdHeartRateUsed);
+  const lthr = lthrVal && lthrVal > 0 ? lthrVal : undefined;
+  return {
+    restingHr,
+    maxHr,
+    ...(floors ? { floors } : {}),
+    ...(trainingMethod ? { trainingMethod } : {}),
+    ...(lthr ? { lthr } : {}),
+  };
 }
 
 export async function getVo2Max(client: GarminClient, startDate: string, endDate: string): Promise<Vo2Point[]> {

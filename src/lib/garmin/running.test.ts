@@ -21,9 +21,22 @@ const api = (eventType: unknown) =>
   ({ activityId: 1, startTimeLocal: '2026-11-08 09:00:00', distance: 10000, eventType }) as unknown as ApiActivity;
 
 describe('competiciones', () => {
-  it('lee el tipo de evento de la búsqueda', () => {
+  it('lee el tipo de evento, GAP y coordenadas de salida y llegada', () => {
     expect(mapActivity(api({ typeId: 1, typeKey: 'race' })).eventTypeKey).toBe('race');
     expect(mapActivity(api(null)).eventTypeKey).toBeUndefined();
+    const mapped = mapActivity({
+      activityId: 9,
+      startTimeLocal: '2026-11-08 09:00:00',
+      distance: 10000,
+      avgGradeAdjustedSpeed: 3.6,
+      startLatitude: 41.65,
+      startLongitude: -0.89,
+      endLatitude: 41.66,
+      endLongitude: -0.88,
+    } as unknown as ApiActivity);
+    expect(mapped.avgGapSpeedMs).toBe(3.6);
+    expect(mapped.endLat).toBe(41.66);
+    expect(mapped.endLon).toBe(-0.88);
   });
 
   it('solo cuenta como competición lo marcado como race (la API puede ignorar el filtro)', () => {
@@ -132,6 +145,8 @@ describe('getHrZones, getHrReference y getVo2Max', () => {
             zone5Floor: 180,
             maxHeartRateUsed: 190,
             restingHeartRateUsed: 50,
+            trainingMethod: 'HR_RESERVE',
+            lactateThresholdHeartRateUsed: 171,
           },
           {
             sport: 'RUNNING',
@@ -142,6 +157,8 @@ describe('getHrZones, getHrReference y getVo2Max', () => {
             zone5Floor: 182,
             maxHeartRateUsed: 192,
             restingHeartRateUsed: 48,
+            trainingMethod: 'LACTATE_THRESHOLD',
+            lactateThresholdHeartRateUsed: 172,
           },
         ]),
       ),
@@ -151,13 +168,30 @@ describe('getHrZones, getHrReference y getVo2Max', () => {
       floors: [110, 130, 150, 165, 182],
       maxHr: 192,
       restingHr: 48,
+      trainingMethod: 'LACTATE_THRESHOLD',
+      lthr: 172,
     });
     expect(await getHrZones(client, 'SWIMMING')).toEqual({
       floors: [100, 120, 140, 160, 180],
       maxHr: 190,
       restingHr: 50,
+      trainingMethod: 'HR_RESERVE',
+      lthr: 171,
     });
-    expect(await getHrReference(client)).toEqual({ restingHr: 50, maxHr: 190 });
+    expect(await getHrReference(client)).toEqual({
+      restingHr: 50,
+      maxHr: 190,
+      floors: [100, 120, 140, 160, 180],
+      trainingMethod: 'HR_RESERVE',
+      lthr: 171,
+    });
+
+    const invalidFloors = {
+      GET: vi.fn(() =>
+        ok([{ sport: 'DEFAULT', zone1Floor: 120, zone2Floor: 110, maxHeartRateUsed: 190, restingHeartRateUsed: 50 }]),
+      ),
+    } as unknown as GarminClient;
+    expect(await getHrReference(invalidFloors)).toEqual({ restingHr: 50, maxHr: 190 });
 
     const empty = { GET: vi.fn(() => ok([])) } as unknown as GarminClient;
     expect(await getHrZones(empty)).toBeUndefined();

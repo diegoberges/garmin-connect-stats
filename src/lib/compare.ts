@@ -2,7 +2,10 @@
  * Comparación entre años: totales por mes, acumulado y resumen anual de un conjunto de actividades.
  * Funciones puras sobre actividades ya filtradas por tipo.
  */
+import { efficiencyFactor, isComparableRun, paceAtHr } from './efficiency';
 import type { Activity } from './garmin/types';
+import { sessionLoad, type HrParams } from './load';
+import { isVo2Candidate, vo2FromRun } from './progression';
 
 export const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 
@@ -127,4 +130,36 @@ export function dailyCumulative(
     acc += v;
     return Math.round(acc * 10) / 10;
   });
+}
+
+export interface MonthQuality {
+  paceAtRefHr?: number;
+  vo2?: number;
+  load: number;
+  comparableRuns: number;
+}
+
+/** Evolución mensual de calidad (ritmo a `refHr`, VO2máx estimado) y carga TRIMP en `year` para comparar estaciones. */
+export function monthlyQuality(activities: Activity[], year: number, hr: HrParams, refHr?: number): MonthQuality[] {
+  const buckets = Array.from({ length: 12 }, () => ({ efs: [] as number[], vo2s: [] as number[], load: 0 }));
+  for (const a of activities) {
+    if (Number(a.date.slice(0, 4)) !== year) continue;
+    const b = buckets[Number(a.date.slice(5, 7)) - 1];
+    b.load += sessionLoad(a, hr);
+    if (isComparableRun(a)) {
+      const ef = efficiencyFactor(a);
+      if (ef !== undefined) b.efs.push(ef);
+    }
+    if (isVo2Candidate(a)) {
+      const v = vo2FromRun(a, hr.maxHr, hr.restingHr);
+      if (v !== undefined) b.vo2s.push(v);
+    }
+  }
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  return buckets.map((b) => ({
+    load: b.load,
+    comparableRuns: b.efs.length,
+    paceAtRefHr: refHr && b.efs.length ? paceAtHr(mean(b.efs), refHr) : undefined,
+    vo2: b.vo2s.length ? mean(b.vo2s) : undefined,
+  }));
 }

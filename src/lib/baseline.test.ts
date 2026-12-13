@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { deltaTrend, hrvTrend, median, todayStatus, weeklyIntensity } from './baseline';
+import {
+  deltaTrend,
+  hrvAdaptation,
+  hrvTrend,
+  median,
+  RHR_ALERT_BPM,
+  RHR_MIN_ALERT_BPM,
+  rhrAlertThreshold,
+  rhrTrend,
+  todayStatus,
+  weeklyIntensity,
+} from './baseline';
 import { addDays } from './dates';
 import type { DayHealth } from './garmin/types';
 
@@ -38,6 +49,28 @@ describe('hrvTrend', () => {
     expect(p.avg7!).toBeGreaterThan(p.low!);
     expect(p.avg7!).toBeLessThan(p.high!);
   });
+
+  it('calcula cv7 de ln(VFC) y clasifica la matriz Media × CV (Plews/Altini)', () => {
+    const stable = series(70, (i) => ({ hrvLastNight: 60 + (i % 2 ? 1 : -1) }));
+    const last = hrvTrend(stable).at(-1)!;
+    expect(last.cv7).toBeGreaterThan(0);
+    expect(last.cvBase).toBeDefined();
+    expect(last.cvHigh).toBeDefined();
+    expect(hrvAdaptation(last)?.state).toBe('ok');
+    expect(hrvAdaptation(last)?.label).toMatch(/Estable/);
+
+    // VFC baja e inestable → fatiga/estrés
+    const fatigued = series(70, (i) => (i >= 63 ? { hrvLastNight: i % 2 ? 32 : 58 } : { hrvLastNight: 65 }));
+    const fLast = hrvTrend(fatigued).at(-1)!;
+    expect(fLast.avg7!).toBeLessThan(fLast.low!);
+    expect(hrvAdaptation(fLast)).toMatchObject({ state: 'warn', cvElevated: true });
+
+    // VFC alta e inestable → posible sobrecompensación
+    const over = series(70, (i) => (i >= 63 ? { hrvLastNight: i % 2 ? 70 : 140 } : { hrvLastNight: 65 }));
+    const oLast = hrvTrend(over).at(-1)!;
+    expect(oLast.avg7!).toBeGreaterThan(oLast.high!);
+    expect(hrvAdaptation(oLast)?.state).toBe('warn');
+  });
 });
 
 describe('deltaTrend', () => {
@@ -61,6 +94,17 @@ describe('todayStatus', () => {
   });
   it('calibrando sin historial', () => {
     expect(todayStatus(series(5), fmt).state).toBe('calibrating');
+  });
+
+  it('umbral adaptativo de FC en reposo entre 3 y 5 ppm según la variabilidad personal', () => {
+    expect(rhrAlertThreshold(Array(40).fill(45), 45)).toBe(RHR_MIN_ALERT_BPM);
+    const noisy = Array.from({ length: 40 }, (_, i) => 45 + (i % 2 ? 4 : -4));
+    expect(rhrAlertThreshold(noisy, 45)).toBe(RHR_ALERT_BPM);
+    // Corredor estable (base 45, MAD 1 → 2×1,4826 = 3,0 ppm): +3,5 ppm ya avisa
+    const stable = series(70, (i) => ({ restingHr: i === 69 ? 49 : 45 + ((i % 3) - 1) }));
+    const last = rhrTrend(stable).at(-1)!;
+    expect(last.threshold).toBe(3);
+    expect(todayStatus(stable, fmt).signals.find((s) => s.key === 'rhr')?.state).toBe('warn');
   });
 });
 

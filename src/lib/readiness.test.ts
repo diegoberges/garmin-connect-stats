@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, dateRange } from './dates';
 import type { DayHealth } from './garmin/types';
-import { readiness, readinessLabel } from './readiness';
+import { HRV_Z_POS_CAP, readiness, readinessLabel, SLEEP_SD_FLOOR_S, tsbScore } from './readiness';
 
 const H = 3600;
 const TODAY = '2026-11-22';
@@ -56,8 +56,27 @@ describe('disposición (readiness)', () => {
     const d = days().map((x, i) => ({ ...x, sleepS: (5.5 + (i % 3) * 0.2) * H }));
     d.at(-1)!.sleepS = 5.5 * H;
     const r = readiness(d, TODAY, tsbFlat(), 7.5 * H)!;
-    // Dormir 5,5 h es lo habitual aquí, pero 2 h por debajo del objetivo
+    // Dormir 5,5 h es lo habitual aquí, pero 2 h por debajo del objetivo (suelo de 45 min en la DE → z ≈ -2,67)
     expect(r.parts.find((p) => p.key === 'sleep')!.z).toBeLessThan(-2);
+  });
+
+  it('suelo de 45 min en DE del sueño: un durmiente muy regular no queda hundido en -3 DE', () => {
+    const d = days().map((x, i) => ({ ...x, sleepS: 6.75 * H + (i % 2 ? 300 : -300) }));
+    d.at(-1)!.sleepS = 6.75 * H;
+    const r = readiness(d, TODAY, tsbFlat(), 7.5 * H)!;
+    // Déficit de 45 min / suelo de 45 min = -1,0 DE (en vez de -3,0 DE con DE de ~5 min)
+    expect(SLEEP_SD_FLOOR_S).toBe(45 * 60);
+    expect(r.parts.find((p) => p.key === 'sleep')!.z).toBeCloseTo(-1, 5);
+  });
+
+  it('acota VFC alta a +1 DE y valora frescura (%) sin premiar parones largos', () => {
+    const d = days();
+    d.at(-1)!.hrvLastNight = 140;
+    const r = readiness(d, TODAY, new Map([[TODAY, 10]]))!;
+    expect(r.parts.find((p) => p.key === 'hrv')!.z).toBeCloseTo(HRV_Z_POS_CAP, 5);
+    expect(tsbScore(-40)).toBeLessThan(-1.5);
+    expect(tsbScore(10)).toBeGreaterThan(0.5);
+    expect(tsbScore(45)).toBeLessThan(tsbScore(10));
   });
 
   it('sin datos suficientes no da puntuación; con 2 componentes sí, y reparte el peso', () => {

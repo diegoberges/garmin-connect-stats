@@ -1,11 +1,11 @@
 /**
- * Disposición (readiness) de 0 a 100: combinación ponderada de puntuaciones z frente a tu propia línea
+ * Disposición (readiness) de 0 a 100: combinación ponderada de puntuaciones frente a tu propia línea
  * base, con pesos sencillos y documentados (no una caja negra; ver el informe del dashboard):
  *
- *   VFC de anoche          35 %   z = (ln VFC − media ln 60 d) / DE
+ *   VFC de anoche          35 %   z = (ln VFC − media ln 60 d) / DE (tope superior +1 DE)
  *   FC en reposo           25 %   z = −(FC − media 60 d) / DE          (más alta = peor)
- *   Sueño de anoche        25 %   z = (dormido − objetivo) / DE del sueño 60 d
- *   Frescura (TSB)         15 %   z = (TSB − media 60 d) / DE
+ *   Sueño de anoche        25 %   z = (dormido − objetivo) / max(DE 60 d, 45 min)
+ *   Frescura (TSB %)       15 %   curva continua por zonas de frescura (no premia parones largos)
  *
  * Cada z se limita a ±3. Puntuación = 50 + 15 × Σ(peso × z) / Σ(pesos disponibles), entre 0 y 100:
  * 50 es tu día normal; cada desviación típica media suma o resta 15 puntos. Hacen falta al menos
@@ -20,6 +20,10 @@ const BASE_DAYS = 60;
 const MIN_BASE = 14;
 const Z_CAP = 3;
 const POINTS_PER_SD = 15;
+/** Suelo de desviación típica del sueño (45 min) para no castigar a quienes duermen muy regulares. */
+export const SLEEP_SD_FLOOR_S = 45 * 60;
+/** Tope superior en DE para la VFC de anoche: valores muy altos pueden reflejar sobrecompensación, no mejora. */
+export const HRV_Z_POS_CAP = 1;
 
 export interface ReadinessPart {
   key: ReadinessKey;
@@ -72,8 +76,17 @@ const seriesOf = (days: DayHealth[], pick: (d: DayHealth) => number | undefined)
     }),
   );
 
+/** Puntuación continua y acotada según la frescura (TSB en % de la forma física). */
+export function tsbScore(formPct: number): number {
+  if (formPct >= 20) return Math.max(0, 1 - (formPct - 20) / 30);
+  if (formPct >= 5) return 0.5 + ((formPct - 5) / 15) * 0.5;
+  if (formPct >= -10) return ((formPct + 10) / 15) * 0.5;
+  if (formPct >= -30) return ((formPct + 10) / 20) * 1.5;
+  return clamp(-1.5 + ((formPct + 30) / 20) * 1.5, -Z_CAP, -1.5);
+}
+
 /**
- * Disposición del día `date`. `tsb` es la serie diaria de forma (TSB) del modelo de carga y
+ * Disposición del día `date`. `tsb` es la serie diaria de frescura en % (`formPct`) del modelo de carga y
  * `sleepTargetS` el objetivo de sueño (sin él, la necesidad de Garmin de esa noche, o 7,5 h).
  */
 export function readiness(
@@ -93,7 +106,7 @@ export function readiness(
     seriesOf(days, (d) => (d.hrvLastNight && d.hrvLastNight > 0 ? Math.log(d.hrvLastNight) : undefined)),
     date,
   );
-  add('hrv', hrv && { z: hrv.z, value: Math.exp(hrv.value) });
+  add('hrv', hrv && { z: Math.min(hrv.z, HRV_Z_POS_CAP), value: Math.exp(hrv.value) });
   add(
     'rhr',
     zOf(
@@ -103,7 +116,7 @@ export function readiness(
     ),
   );
 
-  // Sueño: centrado en el objetivo (no en tu media, que normalizaría dormir poco siempre)
+  // Sueño: centrado en el objetivo y con suelo de 45 min en la DE para no castigar rutinas regulares
   const sleep = seriesOf(days, (d) => d.sleepS);
   const today = days.find((d) => d.date === date);
   const sleepBase = stats(
@@ -114,10 +127,12 @@ export function readiness(
   const slept = sleep.get(date);
   if (slept !== undefined && sleepBase) {
     const target = sleepTargetS ?? today?.sleepNeedS ?? 7.5 * 3600;
-    add('sleep', { z: clamp((slept - target) / sleepBase.sd, -Z_CAP, Z_CAP), value: slept });
+    const sd = Math.max(sleepBase.sd, SLEEP_SD_FLOOR_S);
+    add('sleep', { z: clamp((slept - target) / sd, -Z_CAP, Z_CAP), value: slept });
   } else add('sleep', undefined);
 
-  add('tsb', zOf(tsb, date));
+  const formPct = tsb.get(date);
+  add('tsb', formPct !== undefined && Number.isFinite(formPct) ? { z: tsbScore(formPct), value: formPct } : undefined);
 
   if (parts.length < 2) return undefined;
   const wsum = parts.reduce((a, p) => a + p.weight, 0);

@@ -29,6 +29,8 @@ describe('¿Estás mejorando?', () => {
   it('veredicto', () => {
     expect(progressVerdict(['better', 'better', 'same']).tone).toBe('ok');
     expect(progressVerdict(['worse', 'worse', undefined]).title).toBe('Vas a menos');
+    expect(progressVerdict(['better', 'same']).title).toBe('Tendencia positiva (1 señal a favor)');
+    expect(progressVerdict(['worse', 'same']).title).toBe('Ligero retroceso (1 señal en contra)');
     expect(progressVerdict(['same', 'same']).title).toMatch(/^Estable/);
     expect(progressVerdict(['better', 'worse', 'same']).title).toBe('Señales mixtas: 1 a favor y 1 en contra');
     expect(progressVerdict(['better', undefined]).tone).toBe('muted');

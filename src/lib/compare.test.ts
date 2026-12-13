@@ -3,6 +3,7 @@ import {
   YEAR_DAYS,
   dailyCumulative,
   dayIndex,
+  monthlyQuality,
   pctVs,
   volumeDir,
   cumulative,
@@ -87,5 +88,25 @@ describe('comparador: acumulado diario', () => {
     expect(c[3]).toBe(8);
     expect(c[4]).toBeNull();
     expect(dailyCumulative(acts, 2026, (x) => x.distanceKm).at(-1)).toBe(18);
+  });
+});
+
+describe('comparador: calidad mensual y carga', () => {
+  it('calcula ritmo a FC fija, VO2máx estimado y carga TRIMP por mes', () => {
+    const q = monthlyQuality(
+      [
+        { ...a('2025-03-01', 10, 3000, 150), trainingEffectLabel: 'AEROBIC_BASE' },
+        { ...a('2025-03-10', 10, 2900, 150), trainingEffectLabel: 'AEROBIC_BASE' },
+      ],
+      2025,
+      { restingHr: 45, maxHr: 190 },
+      150,
+    );
+    expect(q[2].comparableRuns).toBe(2);
+    expect(q[2].paceAtRefHr).toBeCloseTo(295, 0);
+    expect(q[2].vo2).toBeGreaterThan(40);
+    expect(q[2].load).toBeGreaterThan(0);
+    expect(q[0].comparableRuns).toBe(0);
+    expect(q[0].paceAtRefHr).toBeUndefined();
   });
 });

@@ -11,8 +11,11 @@ import type { Activity, DayHealth } from './garmin/types';
 
 export const HRV_WINDOW = 60;
 export const HRV_MIN_NIGHTS = 21;
+export const HRV_CV_MIN_POINTS = 21;
 export const HRV_SD_FACTOR = 0.75;
 export const RHR_WINDOW = 60;
+/** Umbral adaptativo de FC en reposo: entre 3 y 5 ppm según tu variabilidad personal (2 × DE robusta). */
+export const RHR_MIN_ALERT_BPM = 3;
 export const RHR_ALERT_BPM = 5;
 export const RESP_WINDOW = 30;
 export const RESP_ALERT_RPM = 1.5;
@@ -35,22 +38,30 @@ export interface HrvPoint {
   daily?: number;
   /** media geométrica de 7 días (exp de la media de ln) */
   avg7?: number;
+  /** coeficiente de variación (%) de ln(VFC) en la ventana de 7 días */
+  cv7?: number;
+  /** mediana de cv7 en los 60 días previos */
+  cvBase?: number;
+  /** límite superior habitual de cv7 (media + 1 DE en 60 días previos) */
+  cvHigh?: number;
   low?: number;
   high?: number;
   /** noches válidas en la ventana de la banda */
   nights: number;
 }
 
-/** Serie de HRV con su media de 7 días y la banda de los 60 días anteriores. `days` en orden cronológico. */
+/** Serie de HRV con su media de 7 días, su estabilidad (CV de ln) y la banda de los 60 días anteriores. */
 export function hrvTrend(days: DayHealth[]): HrvPoint[] {
   const ln = days.map((d) => (d.hrvLastNight && d.hrvLastNight > 0 ? Math.log(d.hrvLastNight) : undefined));
-  return days.map((d, i) => {
+  const points: HrvPoint[] = days.map((d, i) => {
     const week = defined(ln.slice(Math.max(0, i - 6), i + 1));
     const window = defined(ln.slice(Math.max(0, i - HRV_WINDOW), i));
+    const weekMean = week.length >= 4 ? mean(week) : undefined;
     const point: HrvPoint = {
       date: d.date,
       daily: d.hrvLastNight,
-      avg7: week.length >= 4 ? Math.exp(mean(week)) : undefined,
+      avg7: weekMean !== undefined ? Math.exp(weekMean) : undefined,
+      cv7: weekMean !== undefined && weekMean > 0 ? (sd(week) / weekMean) * 100 : undefined,
       nights: window.length,
     };
     if (window.length >= HRV_MIN_NIGHTS) {
@@ -61,6 +72,67 @@ export function hrvTrend(days: DayHealth[]): HrvPoint[] {
     }
     return point;
   });
+  return points.map((p, i) => {
+    const prevCvs = defined(points.slice(Math.max(0, i - HRV_WINDOW), i).map((q) => q.cv7));
+    if (prevCvs.length < HRV_CV_MIN_POINTS) return p;
+    return { ...p, cvBase: median(prevCvs), cvHigh: mean(prevCvs) + sd(prevCvs) };
+  });
+}
+
+export interface HrvAdaptation {
+  state: 'ok' | 'warn';
+  label: string;
+  detail: string;
+  cvElevated: boolean;
+}
+
+/** Lectura combinada Media 7 d × CV 7 d de ln(VFC) según Plews / Altini / Flatt. */
+export function hrvAdaptation(p: HrvPoint): HrvAdaptation | undefined {
+  if (p.avg7 === undefined || p.low === undefined || p.high === undefined || p.cv7 === undefined) return undefined;
+  const cvElevated = p.cvHigh !== undefined && p.cv7 > p.cvHigh;
+  if (p.avg7 < p.low) {
+    return cvElevated
+      ? {
+          state: 'warn',
+          label: 'Fatiga acumulada o estrés',
+          detail: 'Media 7 d por debajo de tu rango con alta variabilidad entre noches.',
+          cvElevated: true,
+        }
+      : {
+          state: 'warn',
+          label: 'Baja sostenida · prioriza recuperar',
+          detail: 'Media 7 d por debajo de tu rango; conviene bajar intensidad.',
+          cvElevated: false,
+        };
+  }
+  if (p.avg7 > p.high) {
+    return cvElevated
+      ? {
+          state: 'warn',
+          label: 'Alta e inestable · posible sobrecompensación',
+          detail: 'VFC por encima de tu rango con oscilaciones fuertes entre noches.',
+          cvElevated: true,
+        }
+      : {
+          state: 'ok',
+          label: 'Por encima de tu rango · estable',
+          detail: 'VFC alta sin saltos bruscos; buena disponibilidad autonómica.',
+          cvElevated: false,
+        };
+  }
+  return cvElevated
+    ? {
+        state: 'warn',
+        label: 'Inestable · variación diaria alta',
+        detail: 'La media sigue en rango, pero la VFC oscila mucho de una noche a otra.',
+        cvElevated: true,
+      }
+    : {
+        state: 'ok',
+        label: 'Estable · buena asimilación',
+        detail: 'Media en tu rango y poca variación nocturna: asimilas bien la carga.',
+        cvElevated: false,
+      };
 }
 
 export interface DeltaPoint {
@@ -69,6 +141,32 @@ export interface DeltaPoint {
   /** mediana de la ventana anterior (sin incluir el día) */
   base?: number;
   delta?: number;
+  /** umbral adaptativo calculado con la variabilidad previa */
+  threshold?: number;
+}
+
+/** Umbral adaptativo de FC en reposo: max(3, min(5, 2 × DE robusta vía MAD)) en ppm. */
+export function rhrAlertThreshold(prev: number[], base: number): number {
+  const mad = median(prev.map((x) => Math.abs(x - base))) ?? 0;
+  const sigma = 1.4826 * mad;
+  return Math.min(RHR_ALERT_BPM, Math.max(RHR_MIN_ALERT_BPM, Math.round(2 * sigma * 10) / 10));
+}
+
+/** Serie diaria de FC en reposo frente a la mediana de 60 días y con umbral adaptativo por variabilidad. */
+export function rhrTrend(days: DayHealth[]): DeltaPoint[] {
+  const vals = days.map((d) => d.restingHr);
+  return days.map((d, i) => {
+    const prev = defined(vals.slice(Math.max(0, i - RHR_WINDOW), i));
+    const base = prev.length >= Math.ceil(RHR_WINDOW / 3) ? median(prev) : undefined;
+    const value = vals[i];
+    return {
+      date: d.date,
+      value,
+      base,
+      delta: value !== undefined && base !== undefined ? value - base : undefined,
+      threshold: base !== undefined ? rhrAlertThreshold(prev, base) : undefined,
+    };
+  });
 }
 
 /** Valor del día frente a la mediana de los `window` días anteriores (mín. 1/3 de la ventana con datos). */
@@ -121,25 +219,29 @@ function hrvSignal(days: DayHealth[], fmt: Fmt): Signal {
       detail: `Calibrando tu rango (${hrv.nights}/${HRV_MIN_NIGHTS} noches)`,
     };
   }
+  const adapt = hrvAdaptation(hrv);
+  const cvPart =
+    hrv.cv7 !== undefined
+      ? ` · CV ${(Math.round(hrv.cv7 * 10) / 10).toLocaleString('es-ES')} %${adapt?.cvElevated ? ' (inestable)' : ''}`
+      : '';
   const range = `rango ${Math.round(hrv.low)}–${fmt.ms(hrv.high)}`;
-  if (hrv.avg7! < hrv.low) return { ...base, state: 'warn', value, detail: `Por debajo de tu ${range}` };
-  if (hrv.avg7! > hrv.high) return { ...base, state: 'high', value, detail: `Por encima de tu ${range}` };
-  return { ...base, state: 'ok', value, detail: `Dentro de tu ${range}` };
+  if (hrv.avg7! < hrv.low) return { ...base, state: 'warn', value, detail: `Por debajo de tu ${range}${cvPart}` };
+  if (hrv.avg7! > hrv.high) return { ...base, state: 'high', value, detail: `Por encima de tu ${range}${cvPart}` };
+  return { ...base, state: 'ok', value, detail: `Dentro de tu ${range}${cvPart}` };
 }
 
 function restingHrSignal(days: DayHealth[]): Signal {
   const base = { key: 'rhr', label: 'FC en reposo' } as const;
-  const rhr = lastWith(
-    deltaTrend(days, (d) => d.restingHr, RHR_WINDOW),
-    (p) => p.delta !== undefined,
-  );
+  const rhr = lastWith(rhrTrend(days), (p) => p.delta !== undefined);
   if (!rhr) return { ...base, state: 'nodata', value: '—', detail: 'Sin línea base todavía' };
   const delta = rhr.delta!;
+  const threshold = rhr.threshold ?? RHR_ALERT_BPM;
+  const thText = (Math.round(threshold * 10) / 10).toLocaleString('es-ES');
   return {
     ...base,
-    state: delta >= RHR_ALERT_BPM ? 'warn' : 'ok',
+    state: delta >= threshold ? 'warn' : 'ok',
     value: `${Math.round(rhr.value!)} ppm`,
-    detail: `${signOf(delta)}${Math.abs(Math.round(delta))} ppm frente a tu habitual (${Math.round(rhr.base!)})`,
+    detail: `${signOf(delta)}${Math.abs(Math.round(delta))} ppm frente a tu habitual (${Math.round(rhr.base!)}; umbral +${thText})`,
   };
 }
 
@@ -150,11 +252,12 @@ function respirationSignal(days: DayHealth[]): Signal | undefined {
   );
   if (!resp) return undefined;
   const d = Math.round(resp.delta! * 10) / 10;
+  const val1 = (Math.round(resp.value! * 10) / 10).toLocaleString('es-ES');
   return {
     key: 'resp',
     label: 'Respiración nocturna',
     state: resp.delta! >= RESP_ALERT_RPM ? 'warn' : 'ok',
-    value: `${Math.round(resp.value!)} rpm`,
+    value: `${val1} rpm`,
     detail: `${signOf(d)}${Math.abs(d).toLocaleString('es-ES')} rpm frente a tu habitual`,
   };
 }

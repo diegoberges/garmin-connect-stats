@@ -31,6 +31,14 @@ const { rows, caption, class: className } = Astro.props;
             </a>
             <span class="block text-xs text-muted-foreground">
               {km(run.distanceKm)} km · {duration(run.movingS)}
+              {d.onsetS !== undefined && (
+                <>
+                  {' '}
+                  · drift desde {Math.round(d.onsetS / 60)} min
+                  {d.onsetKm !== undefined ? ` (km ${km(d.onsetKm, 1)})` : ''}
+                </>
+              )}
+              {d.onsetS === undefined && d.pct < 5 && ' · sin drift sostenido'}
             </span>
           </td>
           <td class:list={['py-2 text-right font-semibold whitespace-nowrap', t.cls]}>

@@ -40,6 +40,7 @@ import DataTable from '../../components/DataTable.astro';
 import RelatedLink from '../../components/RelatedLink.astro';
 import { cardiacDrift, DRIFT_MIN_S, DRIFT_STEADY_PCT } from '../../lib/drift';
 import { bucketTable } from '../../lib/chart-table';
+import { analyzeIntervals } from '../../lib/intervals';
 
 const id = Number(Astro.params.id);
 const client = clientFor(Astro.locals);
@@ -151,6 +152,37 @@ const fromMs = (ms?: number) =>
 const avgSpeed = run ? speedValue(kind, run.distanceKm, run.movingS) : undefined;
 const showDistance = run !== undefined && hasDistance(kind) && run.distanceKm > 0;
 const hasMap = (track?.route.length ?? 0) > 1;
+const hrSource = x?.hrSource ?? track?.hrSource;
+const hrSourceText = (() => {
+  if (hrSource === 'strap') return x?.hrSensorName ? `Banda (${x.hrSensorName})` : 'Banda pectoral';
+  if (hrSource === 'wrist') return 'Sensor óptico (muñeca)';
+  return undefined;
+})();
+const recoveryHr = x?.recoveryHr ?? track?.recoveryHrBpm;
+const intervals = track?.laps ? analyzeIntervals(track.laps) : undefined;
+const LAP_PHASE_LABEL: Record<string, string> = {
+  warmup: 'Calent.',
+  active: 'Serie',
+  rest: 'Descanso',
+  cooldown: 'Enfriam.',
+  other: 'Otro',
+};
+const lapPaceText = (l: { distanceM: number; timeS: number; avgSpeedMs?: number }) => {
+  if (l.distanceM > 50 && l.timeS > 0) return `${fmtSpeed(speedValue(kind, l.distanceM / 1000, l.timeS))}`;
+  const v = fromMs(l.avgSpeedMs);
+  return v === undefined ? '—' : fmtSpeed(v);
+};
+const intervalsPaceDrift = (() => {
+  const d = intervals?.paceDriftPct;
+  if (d === undefined) return undefined;
+  if (Math.abs(d) < 0.8) return 'estable';
+  return `${d > 0 ? '+' : '−'}${km(Math.abs(d))} % (${d > 0 ? 'más lento' : 'más rápido'})`;
+})();
+const intervalsHrDrift = (() => {
+  const d = intervals?.hrDriftBpm;
+  if (d === undefined) return undefined;
+  return `${d >= 0 ? '+' : '−'}${Math.abs(Math.round(d))} ppm`;
+})();
 
 // Cifras principales (grandes): dependen de si hay distancia
 const headline: { label: string; value: string; unit?: string }[] = run
@@ -217,6 +249,8 @@ const secondary = [
   run && run.durationS - run.movingS > 30 ? ['Tiempo total', duration(run.durationS)] : null,
   gapPace !== undefined ? ['Ritmo ajustado por pendiente', `${pace(gapPace)} /km`] : null,
   track?.decoupling ? ['Desacoplamiento', `${km(track.decoupling.pct)} %`] : null,
+  hrSourceText ? ['Sensor FC', hrSourceText] : null,
+  recoveryHr !== undefined ? ['FC recuperación', `${int(recoveryHr)} ppm`] : null,
 ].filter((r): r is [string, string] => r !== null);
 
 // Efecto del entrenamiento (escala de Garmin 0–5)
@@ -592,6 +626,17 @@ const label = 'type-label';
           </p>
         </header>
 
+        {track?.cadenceLock?.suspected && (
+          <aside class:list={[card, 'border-l-4 border-l-amber-400 p-4 text-sm']} role="status">
+            <p class="font-semibold">Posible bloqueo de cadencia (cadence lock)</p>
+            <p class="mt-1 max-w-[80ch] text-xs text-muted-foreground">
+              El pulso y la cadencia han coincidido (±3 ppm) durante un{' '}
+              <span class="font-semibold text-foreground">{track.cadenceLock.pct} %</span> ({track.cadenceLock.minutes}{' '}
+              min) sin banda pectoral detectada. Conviene no usar la FC media de esta sesión como referencia fiable.
+            </p>
+          </aside>
+        )}
+
         <div class:list={['grid gap-6', hasMap && 'lg:grid-cols-5']}>
           {hasMap && (
             <div class="min-w-0 lg:col-span-3">
@@ -770,6 +815,105 @@ const label = 'type-label';
           </section>
         )}
 
+        {/* ---------- Series e intervalos (vueltas reales del FIT) ---------- */}
+        {intervals && track?.laps && (
+          <section class:list={[card, 'min-w-0 p-4']} aria-labelledby="series-titulo">
+            <h2 id="series-titulo" class="type-card">
+              Series e intervalos
+            </h2>
+            <dl class="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+              <div>
+                <dt class="type-label">Repeticiones</dt>
+                <dd class="mt-0.5 font-semibold tabular-nums">{intervals.reps.length}</dd>
+              </div>
+              {intervals.avgActivePaceS !== undefined && (
+                <div>
+                  <dt class="type-label">Ritmo medio activo</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">{pace(intervals.avgActivePaceS)} /km</dd>
+                </div>
+              )}
+              {intervals.avgActiveHr !== undefined && (
+                <div>
+                  <dt class="type-label">FC media activa</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">{int(intervals.avgActiveHr)} ppm</dd>
+                </div>
+              )}
+              {intervals.avgRecoveryDropBpm !== undefined && (
+                <div>
+                  <dt class="type-label">Caída en descanso</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">−{int(intervals.avgRecoveryDropBpm)} ppm</dd>
+                </div>
+              )}
+              {intervalsPaceDrift && (
+                <div>
+                  <dt class="type-label">Deriva de ritmo</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">{intervalsPaceDrift}</dd>
+                </div>
+              )}
+              {intervalsHrDrift && (
+                <div>
+                  <dt class="type-label">Deriva de FC</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">{intervalsHrDrift}</dd>
+                </div>
+              )}
+            </dl>
+            <section class="mt-3 overflow-x-auto" tabindex="0" aria-labelledby="tabla-vueltas">
+              <table class="w-full text-sm">
+                <caption id="tabla-vueltas" class="sr-only">
+                  Vueltas e intervalos de la actividad
+                </caption>
+                <thead class="border-b border-border text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" class="py-1 pr-3 text-left font-medium">
+                      #
+                    </th>
+                    <th scope="col" class="py-1 pr-3 text-left font-medium">
+                      Fase
+                    </th>
+                    <th scope="col" class="py-1 pr-3 text-right font-medium">
+                      Distancia
+                    </th>
+                    <th scope="col" class="py-1 pr-3 text-right font-medium">
+                      Tiempo
+                    </th>
+                    <th scope="col" class="py-1 pr-3 text-right font-medium">
+                      {cycling ? 'km/h' : 'Ritmo'}
+                    </th>
+                    <th scope="col" class="hidden py-1 pr-3 text-right font-medium sm:table-cell">
+                      GAP
+                    </th>
+                    <th scope="col" class="py-1 text-right font-medium">
+                      FC med / máx
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="tabular-nums">
+                  {track.laps.map((l) => (
+                    <tr class:list={['border-t border-border', l.kind === 'rest' && 'text-muted-foreground']}>
+                      <td class="py-1.5 pr-3">{l.index}</td>
+                      <td class="py-1.5 pr-3">
+                        <span class:list={['chip', l.kind === 'active' && 'font-semibold text-foreground']}>
+                          {LAP_PHASE_LABEL[l.kind] ?? 'Vuelta'}
+                        </span>
+                      </td>
+                      <td class="py-1.5 pr-3 text-right whitespace-nowrap">{km(l.distanceM / 1000, 2)} km</td>
+                      <td class="py-1.5 pr-3 text-right whitespace-nowrap">{duration(l.timeS)}</td>
+                      <td class="py-1.5 pr-3 text-right font-semibold whitespace-nowrap">{lapPaceText(l)}</td>
+                      <td class="hidden py-1.5 pr-3 text-right whitespace-nowrap sm:table-cell text-muted-foreground">
+                        {l.avgGapSpeedMs && l.avgGapSpeedMs > 0 ? pace(1000 / l.avgGapSpeedMs) : '—'}
+                      </td>
+                      <td class="py-1.5 text-right whitespace-nowrap">
+                        {l.avgHr !== undefined ? `${int(l.avgHr)}` : '—'}
+                        {l.maxHr !== undefined ? ` / ${int(l.maxHr)}` : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          </section>
+        )}
+
         {/* Dos columnas solo si hay algo a cada lado: si no, la tarjeta que haya ocupa todo el ancho */}
         <div
           class:list={[
@@ -780,6 +924,13 @@ const label = 'type-label';
           {splitRows.length > 1 && (
             <section class:list={[card, 'min-w-0 p-4']}>
               <h2 class="type-card">Parciales por km</h2>
+              {track?.pacing && (
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Estrategia de ritmo: <span class="font-semibold text-foreground">{track.pacing.style}</span> (1.ª
+                  mitad {pace(track.pacing.firstHalfPaceS)} /km vs 2.ª mitad {pace(track.pacing.secondHalfPaceS)} /km
+                  {track.pacing.gapCvPct !== undefined ? ` · variabilidad ${km(track.pacing.gapCvPct)} %` : ''})
+                </p>
+              )}
               <section class="mt-3 overflow-x-auto" tabindex="0" aria-labelledby="tabla-parciales">
                 <table class="w-full text-sm">
                   <caption id="tabla-parciales" class="sr-only">

@@ -6,10 +6,12 @@ import {
   bmiCategory,
   minutesFromNoon,
   quarterChange,
-  yearRange,
+  sleepEfficiency,
   sleepNights,
+  sleepQuality,
   sleepRegularity,
   weeklyMean,
+  yearRange,
 } from './long-term';
 
 /** Epoch "local" (Garmin: hora local como si fuera UTC) de una fecha y hora. */
@@ -45,10 +47,16 @@ describe('regularidad del sueño', () => {
     expect(r.meanBed).toBe(660);
   });
 
-  it('fines de semana dos horas más tarde: jet lag social de 2 h', () => {
+  it('fines de semana dos horas más tarde: jet lag social de 2 h (+120)', () => {
     const r = sleepRegularity(nights('23:00', '07:00', '01:00', '09:00'), TODAY)!;
     expect(r.socialJetlag).toBeCloseTo(120, 5);
+    expect(r.socialJetlagSigned).toBeCloseTo(120, 5);
     expect(r.label).not.toBe('Regular');
+  });
+
+  it('SJLsc (Jankowski): acostarse a la misma hora y dormir más el fin de semana no suma jet lag social', () => {
+    const r = sleepRegularity(nights('23:00', '06:30', '23:00', '08:30'), TODAY)!;
+    expect(r.socialJetlag).toBeCloseTo(0, 5);
   });
 
   it('acostarse pasada la medianoche y levantarse tras el mediodía', () => {
@@ -62,6 +70,25 @@ describe('regularidad del sueño', () => {
 
   it('con menos de 10 noches no hay valoración', () => {
     expect(sleepRegularity(nights('23:00', '07:00', '23:00', '07:00').slice(-5), TODAY)).toBeUndefined();
+  });
+});
+
+describe('calidad objetiva del sueño (eficiencia, WASO, siestas)', () => {
+  it('calcula eficiencia y resume fragmentación y siestas sin deuda', () => {
+    const days: DayHealth[] = [
+      { date: '2026-11-20', sleepS: 25200, awakeS: 1800, awakeCount: 2, sleepAvgHr: 48 }, // 93,3 %
+      { date: '2026-11-21', sleepS: 21600, awakeS: 5400, awakeCount: 4, sleepAvgHr: 52, napS: 1200 }, // 80,0 %
+    ];
+    expect(sleepEfficiency(days[0])).toBeCloseTo((25200 / 27000) * 100, 3);
+    const q = sleepQuality(days);
+    expect(q.nights).toBe(2);
+    expect(q.avgEfficiencyPct).toBeCloseTo((93.3333 + 80) / 2, 1);
+    expect(q.lastEfficiencyPct).toBeCloseTo(80, 3);
+    expect(q.avgWasoS).toBe(3600);
+    expect(q.avgAwakeCount).toBe(3);
+    expect(q.avgSleepHr).toBe(50);
+    expect(q.napDays).toBe(1);
+    expect(q.totalNapS).toBe(1200);
   });
 });
 

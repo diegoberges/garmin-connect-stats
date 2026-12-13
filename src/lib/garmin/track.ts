@@ -3,10 +3,11 @@
  * La API JSON no trae GPS ni datos por segundo: solo están en el .FIT, que Garmin entrega
  * dentro de un ZIP en /download-service/files/activity/{id}. Se decodifica con el SDK oficial.
  */
-import { Decoder, Stream, type EventMesg, type RecordMesg } from '@garmin/fitsdk';
+import { Decoder, Stream, type DeviceInfoMesg, type EventMesg, type LapMesg, type RecordMesg } from '@garmin/fitsdk';
 import { unzipSync } from 'fflate';
 import type { GarminClient } from './client';
 import { GarminApiError } from './client';
+import type { HrSource } from './types';
 import { gradeFactor } from '../efficiency';
 import { rrStats, type RrStats } from '../rr';
 
@@ -42,6 +43,38 @@ export interface KmSplit {
   gapDistanceM?: number;
 }
 
+export type LapKind = 'warmup' | 'active' | 'rest' | 'cooldown' | 'other';
+
+export interface TrackLap {
+  index: number;
+  kind: LapKind;
+  distanceM: number;
+  timeS: number;
+  avgSpeedMs?: number;
+  avgGapSpeedMs?: number;
+  avgHr?: number;
+  maxHr?: number;
+  avgPower?: number;
+  elevGainM?: number;
+  trigger?: string;
+}
+
+export interface CadenceLockInfo {
+  pct: number;
+  minutes: number;
+  suspected: boolean;
+}
+
+export type PacingStyle = 'Negativo' | 'Uniforme' | 'Positivo';
+
+export interface PacingSummary {
+  style: PacingStyle;
+  firstHalfPaceS: number;
+  secondHalfPaceS: number;
+  splitRatio: number;
+  gapCvPct?: number;
+}
+
 export interface ActivityTrack {
   /** [lat, lon] simplificado para el mapa */
   route: [number, number][];
@@ -54,14 +87,32 @@ export interface ActivityTrack {
   /** distancia "en llano equivalente" (m) y tiempo activo (s), para el ritmo ajustado por pendiente */
   gapDistanceM?: number;
   activeS?: number;
-  /** Desacoplamiento FC/ritmo ajustado entre 1.ª y 2.ª mitad (%), sin los 10 primeros minutos */
-  /** Desacoplamiento (caída de la eficiencia de la 1.ª a la 2.ª mitad, %) y, para la deriva cardiaca, la FC media
-   * (ppm) y la velocidad ajustada por pendiente (m/s) de cada mitad. */
-  decoupling?: { pct: number; durationS: number; hr1: number; hr2: number; speed1: number; speed2: number };
+  /** Desacoplamiento (caída de la eficiencia de la 1.ª a la 2.ª mitad, %), FC media (ppm) y velocidad ajustada
+   * por pendiente (m/s) de cada mitad, más el instante (`onsetS`/`onsetKm`) en que empieza el drift sostenido ≥ 5 %. */
+  decoupling?: {
+    pct: number;
+    durationS: number;
+    hr1: number;
+    hr2: number;
+    speed1: number;
+    speed2: number;
+    onsetS?: number;
+    onsetKm?: number;
+  };
   /** Segundos por velocidad ajustada por pendiente, en tramos de GAP_BUCKET m/s (para zonas de ritmo) */
   gapTimeBySpeed?: number[];
   /** VFC intra-sesión con los intervalos RR del FIT (si los hay) */
   rr?: RrStats;
+  /** Vueltas del reloj (`lapMesgs`) cuando hay al menos 2 */
+  laps?: TrackLap[];
+  /** Sensor de FC detectado en `deviceInfoMesgs` */
+  hrSource?: HrSource;
+  /** FC de recuperación registrada en eventos del FIT */
+  recoveryHrBpm?: number;
+  /** Sospecha de acoplamiento FC–cadencia en el FIT */
+  cadenceLock?: CadenceLockInfo;
+  /** Estrategia de ritmo (split negativo/uniforme/positivo y variabilidad GAP) */
+  pacing?: PacingSummary;
 }
 
 /** Anchura de cada tramo de `gapTimeBySpeed` (m/s). */
@@ -92,7 +143,7 @@ const TTL_MS = 60 * 60 * 1000; // una actividad terminada no cambia
  * Versión del procesado: súbela al cambiar lo que sale de `parseActivityFile`, para que la caché en memoria
  * (que en desarrollo sobrevive a los cambios de código) no sirva recorridos calculados con la versión anterior.
  */
-const TRACK_VERSION = 2;
+const TRACK_VERSION = 4;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const positive = (v: number | undefined) => (v !== undefined && v > 0 ? v : undefined);
@@ -119,15 +170,22 @@ export function parseActivityFile(bytes: Uint8Array): ActivityTrack | undefined 
   if (samples.length < 2) return undefined;
   addGradeAdjusted(samples);
   const last = samples.at(-1)!;
+  const splitsRes = buildSplits(samples);
+  const hrSource = detectHrSource(messages.deviceInfoMesgs ?? []);
   return {
     route: simplifyRoute(samples),
     ...buildSeries(samples),
-    ...buildSplits(samples),
+    ...splitsRes,
     gapDistanceM: last.gd,
     activeS: last.t,
     decoupling: decoupling(samples),
     gapTimeBySpeed: gapHistogram(samples),
     rr: rrStats(rrIntervals(messages.hrvMesgs ?? [])),
+    laps: parseLaps(messages.lapMesgs ?? []),
+    hrSource,
+    recoveryHrBpm: extractRecoveryHr(messages.eventMesgs ?? []),
+    cadenceLock: detectCadenceLock(samples, hrSource),
+    pacing: computePacing(splitsRes.splits),
   };
 }
 
@@ -355,6 +413,56 @@ function addGradeAdjusted(samples: Sample[]) {
   }
 }
 
+/** Velocidad ajustada y FC media ponderada por tiempo en movimiento (evita sesgo del Smart Recording). */
+function segmentStats(part: Sample[]): { hr: number; speed: number; ef: number } | undefined {
+  let dist = 0;
+  let moving = 0;
+  let hrSum = 0;
+  let hrTime = 0;
+  for (let i = 1; i < part.length; i++) {
+    const a = part[i - 1];
+    const b = part[i];
+    const dt = b.t - a.t;
+    const dd = b.gd! - a.gd!;
+    if (dt <= 0 || dt > 10 || dd / dt < 0.5) continue;
+    dist += dd;
+    moving += dt;
+    if (a.hr !== undefined && b.hr !== undefined) {
+      hrSum += ((a.hr + b.hr) / 2) * dt;
+      hrTime += dt;
+    } else if (b.hr !== undefined) {
+      hrSum += b.hr * dt;
+      hrTime += dt;
+    }
+  }
+  const hr = hrTime > 0 ? hrSum / hrTime : avg(part.map((s) => s.hr));
+  return hr && moving > 0 ? { hr, speed: dist / moving, ef: dist / moving / hr } : undefined;
+}
+
+/** Instante y km en que el EF cae ≥ 5 % frente a los 20 min de referencia durante al menos dos ventanas seguidas. */
+function findDriftOnset(body: Sample[], warmup: number): { onsetS?: number; onsetKm?: number } {
+  const lastT = body.at(-1)!.t;
+  if (lastT - warmup < 35 * 60) return {};
+  const ref = segmentStats(body.filter((s) => s.t >= warmup && s.t <= warmup + 20 * 60));
+  if (!ref?.ef) return {};
+  const dropAt = (t: number) => {
+    const win = segmentStats(body.filter((s) => s.t >= t - 600 && s.t <= t));
+    return win?.ef ? ((ref.ef - win.ef) / ref.ef) * 100 : undefined;
+  };
+  for (let t = warmup + 30 * 60; t + 120 <= lastT; t += 120) {
+    const d1 = dropAt(t);
+    const d2 = dropAt(t + 120);
+    if (d1 !== undefined && d2 !== undefined && d1 >= 5 && d2 >= 5) {
+      const sample = body.find((s) => s.t >= t);
+      return {
+        onsetS: Math.round(t),
+        onsetKm: sample?.d !== undefined ? sample.d / 1000 : undefined,
+      };
+    }
+  }
+  return {};
+}
+
 /** EF (velocidad ajustada ÷ FC) en la 1.ª frente a la 2.ª mitad del tiempo activo, sin calentamiento. */
 function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
   const last = samples.at(-1)!;
@@ -362,23 +470,8 @@ function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
   const body = samples.filter((s) => s.t >= warmup && s.gd !== undefined);
   if (body.length < 10 || last.t - warmup < 20 * 60) return undefined;
   const mid = (body[0].t + body.at(-1)!.t) / 2;
-  // Ritmo de cada mitad sobre el tiempo en movimiento (sin paradas ni huecos de más de 10 s, como las zonas de
-  // ritmo): con el tiempo total, una parada en la 2.ª mitad parecía que habías ido más lento
-  const half = (part: Sample[]) => {
-    const hr = avg(part.map((s) => s.hr));
-    let dist = 0;
-    let moving = 0;
-    for (let i = 1; i < part.length; i++) {
-      const dt = part[i].t - part[i - 1].t;
-      const dd = part[i].gd! - part[i - 1].gd!;
-      if (dt <= 0 || dt > 10 || dd / dt < 0.5) continue;
-      dist += dd;
-      moving += dt;
-    }
-    return hr && moving > 0 ? { hr, speed: dist / moving, ef: dist / moving / hr } : undefined;
-  };
-  const h1 = half(body.filter((s) => s.t <= mid));
-  const h2 = half(body.filter((s) => s.t >= mid));
+  const h1 = segmentStats(body.filter((s) => s.t <= mid));
+  const h2 = segmentStats(body.filter((s) => s.t >= mid));
   if (!h1?.ef || !h2?.ef) return undefined;
   return {
     pct: ((h1.ef - h2.ef) / h1.ef) * 100,
@@ -387,6 +480,7 @@ function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
     hr2: h2.hr,
     speed1: h1.speed,
     speed2: h2.speed,
+    ...findDriftOnset(body, warmup),
   };
 }
 
@@ -412,4 +506,100 @@ function gapHistogram(samples: Sample[]): number[] | undefined {
 /** Intervalos RR (s) de los mensajes `hrv` del FIT, en orden (cada mensaje trae hasta 5). */
 function rrIntervals(hrv: { time?: (number | null)[] }[]): number[] {
   return hrv.flatMap((m) => (m.time ?? []).filter((t): t is number => typeof t === 'number' && Number.isFinite(t)));
+}
+
+function lapKindOf(intensity: unknown): LapKind {
+  if (intensity === 'warmup') return 'warmup';
+  if (intensity === 'cooldown') return 'cooldown';
+  if (intensity === 'rest' || intensity === 'recovery') return 'rest';
+  if (intensity === 'active' || intensity === 'interval' || intensity === undefined) return 'active';
+  return 'other';
+}
+
+function parseLaps(raw: LapMesg[]): TrackLap[] | undefined {
+  const out: TrackLap[] = [];
+  for (const l of raw) {
+    const timeS = n(l.totalTimerTime) ?? n(l.totalElapsedTime) ?? 0;
+    const distanceM = n(l.totalDistance) ?? 0;
+    if (timeS <= 0 && distanceM <= 0) continue;
+    const avgSpeedMs =
+      n(l.enhancedAvgSpeed) ?? n(l.avgSpeed) ?? (timeS > 0 && distanceM > 0 ? distanceM / timeS : undefined);
+    out.push({
+      index: out.length + 1,
+      kind: lapKindOf(l.intensity),
+      distanceM,
+      timeS,
+      avgSpeedMs,
+      avgGapSpeedMs: n(l.avgGradeAdjustedSpeed),
+      avgHr: n(l.avgHeartRate),
+      maxHr: n(l.maxHeartRate),
+      avgPower: n(l.avgPower),
+      elevGainM: n(l.totalAscent),
+      trigger: typeof l.lapTrigger === 'string' ? l.lapTrigger : undefined,
+    });
+  }
+  return out.length >= 2 ? out : undefined;
+}
+
+function detectHrSource(devices: DeviceInfoMesg[]): HrSource | undefined {
+  if (devices.some((d) => d.antplusDeviceType === 'heartRate' || d.bleDeviceType === 'heartRate')) return 'strap';
+  if (devices.some((d) => d.localDeviceType === 'whr')) return 'wrist';
+  return undefined;
+}
+
+function extractRecoveryHr(events: EventMesg[]): number | undefined {
+  for (const e of events) {
+    if (e.event !== 'recoveryHr') continue;
+    const hr = n(e.data) ?? n(e.data16);
+    if (hr !== undefined && hr >= 30 && hr <= 230) return Math.round(hr);
+  }
+  return undefined;
+}
+
+function detectCadenceLock(samples: Sample[], hrSource?: HrSource): CadenceLockInfo | undefined {
+  let validTimeS = 0;
+  let lockedTimeS = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const dt = samples[i].t - samples[i - 1].t;
+    const { hr, cadence } = samples[i];
+    if (dt <= 0 || dt > 10 || hr === undefined || cadence === undefined || cadence <= 20) continue;
+    validTimeS += dt;
+    if (Math.abs(hr - cadence * 2) <= 3) lockedTimeS += dt;
+  }
+  if (validTimeS < 10 * 60) return undefined;
+  const pct = Math.round((lockedTimeS / validTimeS) * 100);
+  return { pct, minutes: Math.round(lockedTimeS / 60), suspected: pct >= 25 && hrSource !== 'strap' };
+}
+
+function splitPaceS(sp: KmSplit): number {
+  if (sp.gapDistanceM && sp.gapDistanceM > 0) return sp.timeS / (sp.gapDistanceM / 1000);
+  return sp.timeS / (sp.distanceM / 1000);
+}
+
+function computePacing(splits: KmSplit[]): PacingSummary | undefined {
+  const full = splits.filter((s) => s.distanceM >= 950 && s.timeS > 0);
+  if (full.length < 4) return undefined;
+  const half = Math.floor(full.length / 2);
+  const paceOf = (part: KmSplit[]) => {
+    const time = part.reduce((s, p) => s + p.timeS, 0);
+    const distKm = part.reduce((s, p) => s + p.distanceM, 0) / 1000;
+    return time / distKm;
+  };
+  const firstHalfPaceS = paceOf(full.slice(0, half));
+  const secondHalfPaceS = paceOf(full.slice(half));
+  const splitRatio = secondHalfPaceS / firstHalfPaceS;
+  let style: PacingStyle = 'Uniforme';
+  if (splitRatio <= 0.985) style = 'Negativo';
+  else if (splitRatio >= 1.015) style = 'Positivo';
+
+  const paces = full.map(splitPaceS);
+  const meanP = paces.reduce((a, b) => a + b, 0) / paces.length;
+  const sdP = Math.sqrt(paces.reduce((a, b) => a + (b - meanP) ** 2, 0) / paces.length);
+  return {
+    style,
+    firstHalfPaceS,
+    secondHalfPaceS,
+    splitRatio,
+    gapCvPct: meanP > 0 ? Math.round((sdP / meanP) * 100 * 10) / 10 : undefined,
+  };
 }

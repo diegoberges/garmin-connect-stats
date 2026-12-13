@@ -5,7 +5,9 @@
 @import "@fontsource/orbitron/900.css";
 @import "@fontsource/vt323";
 @import "flowbite/src/themes/default";
-@plugin "flowbite/plugin";
+@plugin "flowbite/plugin" {
+  charts: false;
+}
 @source "../../node_modules/flowbite";
 
 @theme {
@@ -96,9 +98,8 @@
   --color-gray-900: var(--color-neutral-900);
   --color-gray-950: var(--color-neutral-950);
 
-  /* Textos de Flowbite en tonos de fondo oscuro. Su tema por defecto es el claro (gris 600 de texto) y lo impone
-     con !important en las leyendas y tooltips de ApexCharts: sobre la tarjeta quedaba a ~2,3:1. Sin clase .dark
-     (solo modo oscuro), se fija aquí. */
+  /* Textos de Flowbite en tonos de fondo oscuro. Su tema por defecto es el claro (gris 600 de texto). Sin clase
+     .dark (solo modo oscuro), se fija aquí para los desplegables y componentes de Flowbite. */
   --color-body: var(--muted-foreground);
   --color-body-subtle: var(--muted-foreground);
   --color-heading: var(--foreground);
@@ -152,6 +153,23 @@ html {
 }
 .apexcharts-toolbar .apexcharts-selected svg {
   fill: var(--foreground);
+}
+
+/* Tooltips de ApexCharts: paleta oscura y esquinas rectas (sin estilos de charts de Flowbite) */
+.apexcharts-canvas {
+  --apx-radius-factor: 0;
+}
+.apexcharts-canvas .apexcharts-tooltip.apexcharts-theme-dark {
+  --apx-tt-bg: var(--popover);
+  --apx-tt-border: var(--border);
+  --apx-tt-color: var(--popover-foreground);
+  --apx-tt-color-muted: var(--muted-foreground);
+}
+.apexcharts-canvas .apexcharts-xaxistooltip.apexcharts-theme-dark,
+.apexcharts-canvas .apexcharts-yaxistooltip.apexcharts-theme-dark {
+  --apx-axt-bg: var(--popover);
+  --apx-axt-border: var(--border);
+  --apx-axt-color: var(--popover-foreground);
 }
 
 /* =====================================================================================

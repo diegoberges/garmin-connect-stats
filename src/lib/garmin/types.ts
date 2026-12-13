@@ -42,8 +42,13 @@ export interface Activity {
   movingS: number;
   /** Tiempo total, con las pausas (el que cuenta en una competición, como en Strava). */
   elapsedS?: number;
-  /** segundos por km (sobre tiempo en movimiento) */
+  /** ritmo (s/km) sobre tiempo en movimiento */
   paceSPerKm?: number;
+  /** velocidad ajustada por pendiente de Garmin (m/s), si el reloj la calcula */
+  avgGapSpeedMs?: number;
+  /** FC y velocidad de umbral de lactato detectadas por el reloj en la actividad */
+  lthrBpm?: number;
+  ltSpeedMs?: number;
   avgHr?: number;
   maxHr?: number;
   elevationGainM?: number;
@@ -61,13 +66,17 @@ export interface Activity {
   bestEfforts: Partial<Record<BestEffortDistance, number>>;
   /** Garmin marcó la actividad como récord personal (no dice cuál) */
   isPr: boolean;
-  /** Punto de salida (para encontrar actividades en la misma ruta) */
+  /** Punto de salida y llegada (para encontrar actividades en la misma ruta) */
   startLat?: number;
   startLon?: number;
+  endLat?: number;
+  endLon?: number;
 }
 
 export const BEST_EFFORT_DISTANCES = [1000, 1609, 5000, 10000, 21098, 42195] as const;
 export type BestEffortDistance = (typeof BEST_EFFORT_DISTANCES)[number];
+
+export type HrSource = 'strap' | 'wrist';
 
 /** Métricas extra del detalle de una actividad (summaryDTO); todas opcionales según deporte y sensores. */
 export interface ActivityExtra {
@@ -99,6 +108,12 @@ export interface ActivityExtra {
   avgPower?: number;
   normPower?: number;
   maxPower?: number;
+  /** FC de recuperación tras la sesión (ppm) */
+  recoveryHr?: number;
+  /** Fuente de frecuencia cardiaca declarada en sensores */
+  hrSource?: HrSource;
+  /** Nombre del sensor externo de FC si está disponible */
+  hrSensorName?: string;
 }
 
 export interface DayHealth {
@@ -117,9 +132,19 @@ export interface DayHealth {
   remS?: number;
   awakeS?: number;
   sleepScore?: number;
+  /** despertares durante el sueño */
+  awakeCount?: number;
+  /** FC media durante el sueño (ppm) */
+  sleepAvgHr?: number;
+  /** tiempo de siestas del día (s) */
+  napS?: number;
   hrvLastNight?: number;
   hrvWeeklyAvg?: number;
+  /** pico de VFC en bloques de 5 min durante la noche (ms) */
+  hrvPeak5m?: number;
   hrvStatus?: string;
+  /** pisos subidos */
+  floorsAscended?: number;
   /** minutos de intensidad del día (Garmin cuenta los vigorosos ×2 en su total) */
   intensityModerate?: number;
   intensityVigorous?: number;
@@ -132,6 +157,33 @@ export interface DayHealth {
   /** inicio y fin del sueño, epoch ms en hora local */
   sleepStartLocal?: number;
   sleepEndLocal?: number;
+  /** inicio y fin del sueño, epoch ms UTC */
+  sleepStartGmt?: number;
+  sleepEndGmt?: number;
+}
+
+export interface WeightEntry {
+  date: string;
+  kg: number;
+  bodyFatPct?: number;
+  muscleMassKg?: number;
+}
+
+export interface SedentaryDay {
+  date: string;
+  sedentaryS: number;
+  activeS: number;
+  highlyActiveS: number;
+  sleepingS?: number;
+}
+
+export interface NightRawData {
+  date: string;
+  sleepStartGmt?: number;
+  sleepEndGmt?: number;
+  offsetMs: number;
+  hrSamples: { tLocalMs: number; bpm: number }[];
+  hrvSamples: { tLocalMs: number; ms: number }[];
 }
 
 export interface HrZones {
@@ -139,6 +191,18 @@ export interface HrZones {
   floors: number[];
   maxHr?: number;
   restingHr?: number;
+  /** método de cálculo de zonas en Garmin (HR_MAX, HR_RESERVE, LACTATE_THRESHOLD…) */
+  trainingMethod?: string;
+  /** FC de umbral de lactato usada por Garmin, si está configurada */
+  lthr?: number;
+}
+
+export interface HrReference {
+  restingHr: number;
+  maxHr: number;
+  floors?: number[];
+  trainingMethod?: string;
+  lthr?: number;
 }
 
 export interface Vo2Point {

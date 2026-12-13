@@ -9,19 +9,24 @@ import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import ChartCard from '../components/ChartCard.astro';
-import { clientFor, getAllActivities, type Activity } from '../lib/garmin';
+import { clientFor, getAllActivities, getHrReference, type Activity } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
 import { hasDistance, kindOf, speedUnit, speedValue } from '../lib/activity-kinds';
 import {
   MONTHS,
   YEAR_DAYS,
   dailyCumulative,
+  monthlyQuality,
   monthlyTotals,
   pctVs,
   volumeDir,
   yearSummary,
   yearToDate,
+  type MonthQuality,
 } from '../lib/compare';
+import { estimateHrParams, sessionLoad } from '../lib/load';
+import { efficiencyFactor, isComparableRun, paceAtHr } from '../lib/efficiency';
+import { isVo2Candidate, vo2FromRun } from '../lib/progression';
 import { activityLabel, hoursMinutes, int, km, pace, speed } from '../lib/format';
 import type { ChartSpec, ColorSlot } from '../lib/chart-spec';
 import { card } from '../lib/ui';
@@ -36,10 +41,11 @@ const thisYear = Number(today.slice(0, 4));
 const mmdd = today.slice(5);
 
 let all: Activity[] = [];
+let hrRef: Awaited<ReturnType<typeof getHrReference>>;
 let error: unknown;
 if (client) {
   try {
-    all = await getAllActivities(client, today);
+    [all, hrRef] = await Promise.all([getAllActivities(client, today), getHrReference(client).catch(() => undefined)]);
   } catch (err) {
     error = err;
   }
@@ -92,12 +98,41 @@ const yearItems = [...availableYears]
   .reverse()
   .map((y) => ({ href: toggleYear(y), label: String(y), active: years.includes(y) }));
 
-// ---------- Métrica (?metrica=km|tiempo|sesiones) ----------
-type Metric = 'km' | 'tiempo' | 'sesiones';
+const hr = { ...(hrRef ?? estimateHrParams(all)), sex: Astro.locals.settings.sex };
+const isRunFilter = tipo === RUN || isRunType(tipo);
+const refHr = (() => {
+  if (!isRunFilter) return undefined;
+  const hrs = activities
+    .filter(isComparableRun)
+    .map((a) => a.avgHr)
+    .filter((h): h is number => h !== undefined)
+    .sort((a, b) => a - b);
+  if (!hrs.length) return undefined;
+  return Math.round(hrs[Math.floor(hrs.length / 2)] / 5) * 5;
+})();
+const qualityYears = years.map((y) => ({ year: y, months: monthlyQuality(activities, y, hr, refHr) }));
+
+// ---------- Métrica (?metrica=km|tiempo|sesiones|carga|eficiencia|vo2) ----------
+type Metric = 'km' | 'tiempo' | 'sesiones' | 'carga' | 'eficiencia' | 'vo2';
 const metricParam = Astro.locals.query.get('metrica');
 const metrics: Metric[] = byDistance ? ['km', 'tiempo', 'sesiones'] : ['tiempo', 'sesiones'];
+if (activities.some((a) => a.avgHr && a.movingS > 0)) metrics.push('carga');
+if (isRunFilter && refHr && qualityYears.some((y) => y.months.some((m) => m.paceAtRefHr !== undefined))) {
+  metrics.push('eficiencia');
+}
+if (isRunFilter && qualityYears.some((y) => y.months.some((m) => m.vo2 !== undefined))) {
+  metrics.push('vo2');
+}
 const metricKey: Metric = metrics.includes(metricParam as Metric) ? (metricParam as Metric) : metrics[0];
-const METRIC_LABEL: Record<Metric, string> = { km: 'Kilómetros', tiempo: 'Tiempo', sesiones: 'Sesiones' };
+const isQuality = metricKey === 'eficiencia' || metricKey === 'vo2';
+const METRIC_LABEL: Record<Metric, string> = {
+  km: 'Kilómetros',
+  tiempo: 'Tiempo',
+  sesiones: 'Sesiones',
+  carga: 'Carga',
+  eficiencia: 'Eficiencia',
+  vo2: 'VO2máx est.',
+};
 const metricItems = metrics.map((m) => ({
   href: hrefWith({ metrica: m === metrics[0] ? undefined : m }),
   label: METRIC_LABEL[m],
@@ -105,41 +140,105 @@ const metricItems = metrics.map((m) => ({
 }));
 
 // ---------- Datos ----------
-type Totals = { km: number; movingS: number; sessions: number };
+const actsInRange = (from: string, to: string) => activities.filter((a) => a.date >= from && a.date <= to);
+const sumLoad = (acts: Activity[]) => Math.round(acts.reduce((s, a) => s + sessionLoad(a, hr), 0));
+
+function qualityForRange(from: string, to: string): { paceAtRefHr?: number; vo2?: number; runs: number } {
+  const efs: number[] = [];
+  const vo2s: number[] = [];
+  for (const a of activities) {
+    if (a.date < from || a.date > to) continue;
+    if (isComparableRun(a)) {
+      const ef = efficiencyFactor(a);
+      if (ef !== undefined) efs.push(ef);
+    }
+    if (isVo2Candidate(a)) {
+      const v = vo2FromRun(a, hr.maxHr, hr.restingHr);
+      if (v !== undefined) vo2s.push(v);
+    }
+  }
+  const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  return {
+    paceAtRefHr: refHr && efs.length ? paceAtHr(avg(efs), refHr) : undefined,
+    vo2: vo2s.length ? avg(vo2s) : undefined,
+    runs: metricKey === 'eficiencia' ? efs.length : vo2s.length,
+  };
+}
+
+type Totals = { km: number; movingS: number; sessions: number; load: number };
 const mainOf = (m: Totals) => {
   if (metricKey === 'km') return m.km;
   if (metricKey === 'tiempo') return m.movingS;
+  if (metricKey === 'carga') return m.load;
   return m.sessions;
 };
-const metric = (m: Totals) => (metricKey === 'km' ? Math.round(m.km * 10) / 10 : mainOf(m));
+const metric = (m: Totals) => (metricKey === 'km' ? Math.round(m.km * 10) / 10 : Math.round(mainOf(m)));
 const fmtMetric = (m: Totals) => {
   if (metricKey === 'km') return `${km(m.km)} km`;
   if (metricKey === 'tiempo') return hoursMinutes(m.movingS);
+  if (metricKey === 'carga') return `${int(m.load)} TRIMP`;
   return `${int(m.sessions)} ${m.sessions === 1 ? 'sesión' : 'sesiones'}`;
 };
 const perActivity = (a: Activity) => {
   if (metricKey === 'km') return a.distanceKm;
   if (metricKey === 'tiempo') return a.movingS;
+  if (metricKey === 'carga') return sessionLoad(a, hr);
   return 1;
 };
-const FORMAT: Record<Metric, ChartSpec['format']> = { km: 'km', tiempo: 'hm', sesiones: 'int' };
+const FORMAT: Record<Metric, ChartSpec['format']> = {
+  km: 'km',
+  tiempo: 'hm',
+  sesiones: 'int',
+  carga: 'int',
+  eficiencia: 'pace',
+  vo2: 'dec1',
+};
 const unitLabel = METRIC_LABEL[metricKey];
-const CUMULATIVE_TITLE: Record<Metric, string> = {
+const CUMULATIVE_TITLE: Record<'km' | 'tiempo' | 'sesiones' | 'carga', string> = {
   km: 'Kilómetros acumulados en el año',
   tiempo: 'Tiempo acumulado en el año',
   sesiones: 'Sesiones acumuladas en el año',
+  carga: 'Carga acumulada en el año',
 };
-const monthly = years.map((y) => ({ year: y, months: monthlyTotals(activities, y) }));
+const monthly = years.map((y, yi) => {
+  const base = monthlyTotals(activities, y);
+  const loads = qualityYears[yi].months;
+  return {
+    year: y,
+    months: base.map((m, mi) => ({ ...m, load: Math.round(loads[mi].load) })),
+  };
+});
 // Color fijo por año: el en curso siempre azul, el anterior naranja… (no cambia al elegir otros años)
 const colorOf = (year: number) => (((thisYear - year) % 4) + 1) as ColorSlot;
 
-const monthlySpec: ChartSpec = {
-  type: 'bar',
-  categories: MONTHS,
-  series: monthly.map((m) => ({ name: String(m.year), data: m.months.map(metric), color: colorOf(m.year) })),
-  format: FORMAT[metricKey],
-  height: 300,
+const qualityValue = (m: MonthQuality) => {
+  if (metricKey === 'eficiencia') return m.paceAtRefHr !== undefined ? Math.round(m.paceAtRefHr) : null;
+  return m.vo2 !== undefined ? Math.round(m.vo2 * 10) / 10 : null;
 };
+
+const monthlySpec: ChartSpec = isQuality
+  ? {
+      type: 'line',
+      categories: MONTHS,
+      series: qualityYears.map((q) => ({
+        name: String(q.year),
+        data: q.months.map(qualityValue),
+        color: colorOf(q.year),
+        points: true,
+      })),
+      format: FORMAT[metricKey],
+      reversed: metricKey === 'eficiencia',
+      minSpan: metricKey === 'eficiencia' ? 15 : 2,
+      height: 320,
+    }
+  : {
+      type: 'bar',
+      categories: MONTHS,
+      series: monthly.map((m) => ({ name: String(m.year), data: m.months.map(metric), color: colorOf(m.year) })),
+      format: FORMAT[metricKey],
+      height: 300,
+    };
+
 // Acumulado día a día, con una línea en hoy: responde "¿voy por delante a estas alturas?" cualquier día del mes
 const dayLabelOf = (mmdd: string) => `${Number(mmdd.slice(3))} ${MONTHS[Number(mmdd.slice(0, 2)) - 1]}`;
 const cumulativeSpec: ChartSpec = {
@@ -158,9 +257,24 @@ const cumulativeSpec: ChartSpec = {
     : undefined,
 };
 
-const summaries = years.map((y) => yearSummary(activities, y, metricKey === 'km'));
-const ytd = years.map((y) => ({ year: y, ...yearToDate(activities, y, mmdd) }));
+const summaries = years.map((y, yi) => {
+  const base = yearSummary(activities, y, metricKey === 'km');
+  const loads = qualityYears[yi].months.map((m) => m.load);
+  const maxLoad = Math.max(...loads);
+  const load = Math.round(loads.reduce((s, x) => s + x, 0));
+  let bestMonth = base.bestMonth;
+  if (metricKey === 'carga') bestMonth = maxLoad > 0 ? loads.indexOf(maxLoad) : undefined;
+  return { ...base, load, bestMonth };
+});
+const ytd = years.map((y) => ({
+  year: y,
+  ...yearToDate(activities, y, mmdd),
+  load: sumLoad(actsInRange(`${y}-01-01`, `${y}-${mmdd}`)),
+}));
 const ytdCurrent = ytd.find((y) => y.year === thisYear);
+const qYtd = years.map((y) => ({ year: y, ...qualityForRange(`${y}-01-01`, `${y}-${mmdd}`) }));
+const qFull = years.map((y) => ({ year: y, ...qualityForRange(`${y}-01-01`, `${y}-12-31`) }));
+const qYtdCurrent = qYtd.find((q) => q.year === thisYear);
 const avgSpeedText = (s: { km: number; movingS: number }) => {
   if (!kind || !byDistance) return '—';
   const v = speedValue(kind, s.km, s.movingS);
@@ -168,8 +282,7 @@ const avgSpeedText = (s: { km: number; movingS: number }) => {
   return `${kind === 'cycling' ? speed(v) : pace(v)} ${speedUnit(kind)}`;
 };
 const signed = (p?: number) => (p === undefined ? '' : `${p >= 0 ? '+' : '−'}${Math.abs(Math.round(p))} %`);
-// Veredicto: el año en curso frente a cada año elegido, en el mismo tramo (del 1 de enero a hoy). Sin verde ni rojo:
-// entrenar más o menos no es bueno ni malo por sí mismo (descarga, lesión, otro objetivo)
+// Veredicto: el año en curso frente a cada año elegido, en el mismo tramo (del 1 de enero a hoy).
 const DIR_TEXT = {
   more: { arrow: '↑', word: 'más' },
   same: { arrow: '→', word: 'igual' },
@@ -190,20 +303,169 @@ function vsText(pct: number, year: number): string {
 }
 // Resumen por año: frente al año anterior en el mismo tramo si el año está en curso (si no, un año parcial
 // frente a uno completo sale siempre muy por debajo)
-const prevSamePeriod = (year: number) => (year === thisYear ? yearToDate(activities, year - 1, mmdd) : undefined);
+const prevSamePeriod = (year: number): Totals | undefined => {
+  if (year !== thisYear) return undefined;
+  const from = `${year - 1}-01-01`;
+  const to = `${year - 1}-${mmdd}`;
+  return { ...yearToDate(activities, year - 1, mmdd), load: sumLoad(actsInRange(from, to)) };
+};
 
 const sectionTitle = 'type-section';
 const HOW =
   'Del 1 de enero de cada año. El tiempo es en movimiento (sin pausas); los km, la distancia de cada actividad. El 29 de febrero se cuenta con el 28 para comparar años.';
+const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+  new Date(`${today}T00:00:00Z`),
+);
+
+function monthlyHeader(): { title: string; subtitle: string; how: string } {
+  if (metricKey === 'eficiencia') {
+    return {
+      title: `Ritmo a ${refHr} ppm por mes`,
+      subtitle: 'Un color fijo por año: el en curso, azul (más arriba = más rápido a igual pulso)',
+      how: `Factor de eficiencia (velocidad / FC media) de tus rodajes comparables de cada mes normalizado a ${refHr} ppm. Cuanto más rápido el ritmo a igual pulso, mayor eficiencia aeróbica.`,
+    };
+  }
+  if (metricKey === 'vo2') {
+    return {
+      title: 'VO2máx estimado por mes',
+      subtitle: 'Un color fijo por año: el en curso, azul (más arriba = mayor capacidad aeróbica)',
+      how: 'Media mensual del VO2máx estimado desde tu ritmo (ajustado por pendiente si está disponible) y porcentaje de frecuencia cardiaca de reserva (%FCR) en sesiones válidas.',
+    };
+  }
+  if (metricKey === 'carga') {
+    return {
+      title: 'Carga (TRIMP) por mes',
+      subtitle: 'Un color fijo por año: el en curso, azul',
+      how: 'Del 1 de enero de cada año. Carga interna TRIMP de Banister (duración e intensidad relativa a tu FC de reserva).',
+    };
+  }
+  return {
+    title: `${unitLabel} por mes`,
+    subtitle: 'Un color fijo por año: el en curso, azul',
+    how: HOW,
+  };
+}
+const { title: monthlyTitle, subtitle: monthlySubtitle, how: monthlyHow } = monthlyHeader();
+
+function fmtQualityMonth(m: MonthQuality): string {
+  if (metricKey === 'eficiencia') {
+    return m.paceAtRefHr !== undefined ? `${pace(m.paceAtRefHr)} /km · ${m.comparableRuns} rod.` : '—';
+  }
+  return m.vo2 !== undefined ? `${km(m.vo2, 1)} ml/kg/min` : '—';
+}
+
+function fmtVolumeMonth(m: Totals): string {
+  if (metricKey === 'carga') return `${int(m.load)} TRIMP · ${m.sessions} ses.`;
+  return `${fmtMetric(m)} · ${m.sessions} ses.`;
+}
+
+function qualityDiffText(cur: number, ref: number, year: number): string {
+  const diff = cur - ref;
+  if (metricKey === 'eficiencia') {
+    if (Math.abs(diff) < 2) return `→ ritmo similar al de ${year}`;
+    if (diff < 0) return `↑ ${int(Math.abs(diff))} s/km más rápido que en ${year}`;
+    return `↓ ${int(diff)} s/km más lento que en ${year}`;
+  }
+  if (Math.abs(diff) < 0.5) return `→ VO2máx similar al de ${year}`;
+  if (diff > 0) return `↑ +${km(diff, 1)} ml/kg/min que en ${year}`;
+  return `↓ −${km(Math.abs(diff), 1)} ml/kg/min que en ${year}`;
+}
+
+function pickQuality(q?: { paceAtRefHr?: number; vo2?: number }): number | undefined {
+  return metricKey === 'eficiencia' ? q?.paceAtRefHr : q?.vo2;
+}
+
+function volumeVerdict(): { headline: string; rest: string[]; note: string } | undefined {
+  if (!ytdCurrent || vsOthers.length === 0) return undefined;
+  const suffix = metricKey === 'carga' ? 'carga' : unitLabel.toLowerCase();
+  const noteSubject = metricKey === 'carga' ? 'carga' : 'volumen';
+  return {
+    headline: `${vsText(vsOthers[0].pct, vsOthers[0].year)} en ${suffix}`,
+    rest: vsOthers.slice(1).map((v) => vsText(v.pct, v.year)),
+    note: `Del 1 de enero al ${todayLabel} de cada año. Más o menos ${noteSubject} no es bueno ni malo por sí solo.`,
+  };
+}
+
+function qualityVerdict(): { headline: string; rest: string[]; note: string } | undefined {
+  const curVal = pickQuality(qYtdCurrent);
+  if (curVal === undefined) return undefined;
+  const comparisons: string[] = [];
+  for (const q of [...qYtd].reverse()) {
+    if (q.year === thisYear) continue;
+    const otherVal = pickQuality(q);
+    if (otherVal !== undefined) comparisons.push(qualityDiffText(curVal, otherVal, q.year));
+  }
+  if (comparisons.length === 0) return undefined;
+  const note =
+    metricKey === 'eficiencia'
+      ? `Media en rodajes comparables (a ${refHr} ppm) del 1 de enero al ${todayLabel} de cada año.`
+      : `Media de sesiones válidas del 1 de enero al ${todayLabel} de cada año (estimación submáxima).`;
+  return { headline: comparisons[0], rest: comparisons.slice(1), note };
+}
+
+function buildVerdict(): { headline: string; rest: string[]; note: string } | undefined {
+  return isQuality ? qualityVerdict() : volumeVerdict();
+}
+const verdict = buildVerdict();
+
+function ytdCardText(yearIndex: number): { main: string; sub: string } {
+  if (!isQuality) {
+    const y = ytd[yearIndex];
+    return { main: fmtMetric(y), sub: `${int(y.sessions)} sesiones` };
+  }
+  const q = qYtd[yearIndex];
+  if (metricKey === 'eficiencia') {
+    return {
+      main: q.paceAtRefHr !== undefined ? `${pace(q.paceAtRefHr)} /km` : '—',
+      sub: `${int(q.runs)} ${q.runs === 1 ? 'rodaje' : 'rodajes'}`,
+    };
+  }
+  return {
+    main: q.vo2 !== undefined ? `${km(q.vo2, 1)} ml/kg/min` : '—',
+    sub: `${int(q.runs)} ${q.runs === 1 ? 'sesión' : 'sesiones'}`,
+  };
+}
+
+function volumeSummaryDelta(s: (typeof summaries)[number], index: number): string | undefined {
+  const prev = summaries[index - 1];
+  const same = prevSamePeriod(s.year);
+  let delta: number | undefined;
+  if (same) delta = pctVs(mainOf(ytd[index]), mainOf(same));
+  else if (prev && prev.year === s.year - 1) delta = pctVs(mainOf(s), mainOf(prev));
+  if (delta === undefined) return undefined;
+  return `${DIR_TEXT[volumeDir(delta)].arrow} ${signed(delta)}`;
+}
+
+function formatQualityDelta(diff: number): string {
+  if (metricKey === 'eficiencia') {
+    if (Math.abs(diff) < 2) return '→ igual';
+    return diff < 0 ? `↑ −${int(Math.abs(diff))} s/km` : `↓ +${int(diff)} s/km`;
+  }
+  if (Math.abs(diff) < 0.5) return '→ igual';
+  return diff > 0 ? `↑ +${km(diff, 1)}` : `↓ −${km(Math.abs(diff), 1)}`;
+}
+
+function qualitySummaryDelta(s: (typeof summaries)[number], index: number): string | undefined {
+  const prev = summaries[index - 1];
+  const curQ = s.year === thisYear ? qYtd[index] : qFull[index];
+  let prevQ: { paceAtRefHr?: number; vo2?: number } | undefined;
+  if (s.year === thisYear) prevQ = qualityForRange(`${s.year - 1}-01-01`, `${s.year - 1}-${mmdd}`);
+  else if (prev && prev.year === s.year - 1) prevQ = qFull[index - 1];
+  const curVal = pickQuality(curQ);
+  const prevVal = pickQuality(prevQ);
+  if (curVal === undefined || prevVal === undefined) return undefined;
+  return formatQualityDelta(curVal - prevVal);
+}
+
+function summaryDeltaText(s: (typeof summaries)[number], index: number): string | undefined {
+  return isQuality ? qualitySummaryDelta(s, index) : volumeSummaryDelta(s, index);
+}
 const YTD_COLS: Record<number, string> = {
   1: 'sm:grid-cols-2',
   2: 'sm:grid-cols-2',
   3: 'sm:grid-cols-3',
   4: 'lg:grid-cols-4',
 };
-const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
-  new Date(`${today}T00:00:00Z`),
-);
 ---
 
 <Base title="Comparador">
@@ -300,26 +562,14 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
       ) : (
         <>
           {/* Veredicto: ¿vas por encima o por debajo de otros años a estas alturas? */}
-          {ytdCurrent && vsOthers.length > 0 && (
+          {verdict && (
             <section class:list={[card, 'border-l-4 border-l-muted-foreground p-5']} aria-labelledby="veredicto">
               <h2 id="veredicto" class={sectionTitle}>
                 {thisYear} a {todayLabel}
               </h2>
-              <p class="type-title mt-2">
-                {vsText(vsOthers[0].pct, vsOthers[0].year)}
-                {` en ${unitLabel.toLowerCase()}`}
-              </p>
-              {vsOthers.length > 1 && (
-                <p class="mt-1 text-sm text-muted-foreground">
-                  {vsOthers
-                    .slice(1)
-                    .map((v) => vsText(v.pct, v.year))
-                    .join(' · ')}
-                </p>
-              )}
-              <p class="mt-2 text-xs text-muted-foreground">
-                Del 1 de enero al {todayLabel} de cada año. Más o menos volumen no es bueno ni malo por sí solo.
-              </p>
+              <p class="type-title mt-2">{verdict.headline}</p>
+              {verdict.rest.length > 0 && <p class="mt-1 text-sm text-muted-foreground">{verdict.rest.join(' · ')}</p>}
+              <p class="mt-2 text-xs text-muted-foreground">{verdict.note}</p>
             </section>
           )}
 
@@ -329,56 +579,63 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
               Del 1 de enero al {todayLabel}
             </h2>
             <div class:list={['grid grid-cols-2 gap-4', YTD_COLS[ytd.length]]}>
-              {ytd.map((y) => (
-                <div
-                  class:list={[
-                    card,
-                    'p-4',
-                    y.year === thisYear && 'outline outline-1 -outline-offset-1 outline-foreground/40',
-                    // Con un número impar de años, el en curso (el último) ocupa la fila entera en móvil
-                    y.year === thisYear && ytd.length % 2 === 1 && 'col-span-2 sm:col-span-1',
-                  ]}
-                >
-                  <p class="type-label">
-                    {y.year}
-                    {y.year === thisYear && ' · en curso'}
-                  </p>
-                  <p class="mt-1 type-kpi">{fmtMetric(y)}</p>
-                  <p class="text-xs text-muted-foreground">{int(y.sessions)} sesiones</p>
-                </div>
-              ))}
+              {ytd.map((y, yi) => {
+                const cardText = ytdCardText(yi);
+                return (
+                  <div
+                    class:list={[
+                      card,
+                      'p-4',
+                      y.year === thisYear && 'outline outline-1 -outline-offset-1 outline-foreground/40',
+                      // Con un número impar de años, el en curso (el último) ocupa la fila entera en móvil
+                      y.year === thisYear && ytd.length % 2 === 1 && 'col-span-2 sm:col-span-1',
+                    ]}
+                  >
+                    <p class="type-label">
+                      {y.year}
+                      {y.year === thisYear && ' · en curso'}
+                    </p>
+                    <p class="mt-1 type-kpi">{cardText.main}</p>
+                    <p class="text-xs text-muted-foreground">{cardText.sub}</p>
+                  </div>
+                );
+              })}
             </div>
           </section>
 
           <h2 class={sectionTitle}>Mes a mes</h2>
-          <div class="grid gap-6 xl:grid-cols-2">
+          <div class:list={['grid gap-6', !isQuality && 'xl:grid-cols-2']}>
             <ChartCard
-              title={`${unitLabel} por mes`}
-              subtitle="Un color fijo por año: el en curso, azul"
-              how={HOW}
+              title={monthlyTitle}
+              subtitle={monthlySubtitle}
+              how={monthlyHow}
               spec={monthlySpec}
               table={{
                 headers: ['Mes', ...years.map(String)],
                 rows: MONTHS.map((m, i) => [
                   m,
-                  ...monthly.map((y) => `${fmtMetric(y.months[i])} · ${y.months[i].sessions} ses.`),
+                  ...(isQuality
+                    ? qualityYears.map((q) => fmtQualityMonth(q.months[i]))
+                    : monthly.map((y) => fmtVolumeMonth(y.months[i]))),
                 ]),
               }}
             />
-            <ChartCard
-              title={CUMULATIVE_TITLE[metricKey]}
-              subtitle="Día a día; la línea marca hoy: a su altura se ve si vas por delante"
-              spec={cumulativeSpec}
-              how={HOW}
-              table={{
-                headers: ['Año', `Hasta el ${todayLabel}`, 'Año completo'],
-                rows: ytd.map((y) => [
-                  String(y.year),
-                  fmtMetric(y),
-                  y.year === thisYear ? '(en curso)' : fmtMetric(summaries.find((s) => s.year === y.year)!),
-                ]),
-              }}
-            />
+            {!isQuality && (
+              <ChartCard
+                title={CUMULATIVE_TITLE[metricKey as keyof typeof CUMULATIVE_TITLE]}
+                subtitle="Día a día; la línea marca hoy: a su altura se ve si vas por delante"
+                spec={cumulativeSpec}
+                how={metricKey === 'carga' ? monthlyHow : HOW}
+                table={{
+                  headers: ['Año', `Hasta el ${todayLabel}`, 'Año completo'],
+                  rows: ytd.map((y) => [
+                    String(y.year),
+                    fmtMetric(y),
+                    y.year === thisYear ? '(en curso)' : fmtMetric(summaries.find((s) => s.year === y.year)!),
+                  ]),
+                }}
+              />
+            )}
           </div>
 
           {/* Resumen por año */}
@@ -429,11 +686,7 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
               </thead>
               <tbody class="tabular-nums">
                 {summaries.map((s, i) => {
-                  const prev = summaries[i - 1];
-                  const same = prevSamePeriod(s.year);
-                  let delta: number | undefined;
-                  if (same) delta = pctVs(mainOf(yearToDate(activities, s.year, mmdd)), mainOf(same));
-                  else if (prev && prev.year === s.year - 1) delta = pctVs(mainOf(s), mainOf(prev));
+                  const deltaText = summaryDeltaText(s, i);
                   return (
                     <tr class="border-t border-border">
                       <td class="px-2.5 py-3 sm:px-4 font-semibold">
@@ -474,11 +727,11 @@ const todayLabel = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'lo
                         {s.bestMonth !== undefined ? MONTHS[s.bestMonth] : '—'}
                       </td>
                       <td class="px-2.5 py-3 sm:px-4 text-right whitespace-nowrap">
-                        {delta === undefined ? (
+                        {deltaText === undefined ? (
                           <span class="text-muted-foreground">—</span>
                         ) : (
                           <>
-                            {DIR_TEXT[volumeDir(delta)].arrow} {signed(delta)}
+                            {deltaText}
                             {s.year === thisYear && (
                               <span class="block text-xs whitespace-normal text-muted-foreground">
                                 hasta el {todayLabel}

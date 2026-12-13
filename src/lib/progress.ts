@@ -48,6 +48,8 @@ export function progressVerdict(dirs: (ProgressDir | undefined)[]): ProgressVerd
   const worse = known.filter((d) => d === 'worse').length;
   if (better >= 2 && worse === 0) return { title: 'Sí, estás mejorando', tone: 'ok' };
   if (worse >= 2 && better === 0) return { title: 'Vas a menos', tone: 'warn' };
+  if (better === 1 && worse === 0) return { title: 'Tendencia positiva (1 señal a favor)', tone: 'muted' };
+  if (worse === 1 && better === 0) return { title: 'Ligero retroceso (1 señal en contra)', tone: 'muted' };
   if (better === 0 && worse === 0) return { title: 'Estable: ni mejoras ni empeoras', tone: 'muted' };
   return { title: `Señales mixtas: ${better} a favor y ${worse} en contra`, tone: 'muted' };
 }
