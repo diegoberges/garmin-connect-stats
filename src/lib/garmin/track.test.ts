@@ -116,6 +116,8 @@ describe('parseActivityFile (sintético)', () => {
     expect(track.gapDistanceM).toBeGreaterThan(8000);
     expect(track.decoupling).toBeDefined();
     expect(track.decoupling!.durationS).toBeGreaterThan(20 * 60);
+    expect(track.decoupling!.hr1).toBeGreaterThan(0);
+    expect(track.decoupling!.speed2).toBeGreaterThan(0);
     expect(track.gapTimeBySpeed).toBeDefined();
     expect(track.rr?.count).toBe(150);
     expect(GAP_BUCKET).toBe(0.05);

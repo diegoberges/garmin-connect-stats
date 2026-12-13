@@ -55,7 +55,9 @@ export interface ActivityTrack {
   gapDistanceM?: number;
   activeS?: number;
   /** Desacoplamiento FC/ritmo ajustado entre 1.ª y 2.ª mitad (%), sin los 10 primeros minutos */
-  decoupling?: { pct: number; durationS: number };
+  /** Desacoplamiento (caída de la eficiencia de la 1.ª a la 2.ª mitad, %) y, para la deriva cardiaca, la FC media
+   * (ppm) y la velocidad ajustada por pendiente (m/s) de cada mitad. */
+  decoupling?: { pct: number; durationS: number; hr1: number; hr2: number; speed1: number; speed2: number };
   /** Segundos por velocidad ajustada por pendiente, en tramos de GAP_BUCKET m/s (para zonas de ritmo) */
   gapTimeBySpeed?: number[];
   /** VFC intra-sesión con los intervalos RR del FIT (si los hay) */
@@ -360,16 +362,32 @@ function decoupling(samples: Sample[]): ActivityTrack['decoupling'] {
   const body = samples.filter((s) => s.t >= warmup && s.gd !== undefined);
   if (body.length < 10 || last.t - warmup < 20 * 60) return undefined;
   const mid = (body[0].t + body.at(-1)!.t) / 2;
+  // Ritmo de cada mitad sobre el tiempo en movimiento (sin paradas ni huecos de más de 10 s, como las zonas de
+  // ritmo): con el tiempo total, una parada en la 2.ª mitad parecía que habías ido más lento
   const half = (part: Sample[]) => {
     const hr = avg(part.map((s) => s.hr));
-    const dt = part.at(-1)!.t - part[0].t;
-    const dgd = part.at(-1)!.gd! - part[0].gd!;
-    return hr && dt > 0 ? dgd / dt / hr : undefined;
+    let dist = 0;
+    let moving = 0;
+    for (let i = 1; i < part.length; i++) {
+      const dt = part[i].t - part[i - 1].t;
+      const dd = part[i].gd! - part[i - 1].gd!;
+      if (dt <= 0 || dt > 10 || dd / dt < 0.5) continue;
+      dist += dd;
+      moving += dt;
+    }
+    return hr && moving > 0 ? { hr, speed: dist / moving, ef: dist / moving / hr } : undefined;
   };
-  const ef1 = half(body.filter((s) => s.t <= mid));
-  const ef2 = half(body.filter((s) => s.t >= mid));
-  if (!ef1 || !ef2) return undefined;
-  return { pct: ((ef1 - ef2) / ef1) * 100, durationS: body.at(-1)!.t - body[0].t };
+  const h1 = half(body.filter((s) => s.t <= mid));
+  const h2 = half(body.filter((s) => s.t >= mid));
+  if (!h1?.ef || !h2?.ef) return undefined;
+  return {
+    pct: ((h1.ef - h2.ef) / h1.ef) * 100,
+    durationS: body.at(-1)!.t - body[0].t,
+    hr1: h1.hr,
+    hr2: h2.hr,
+    speed1: h1.speed,
+    speed2: h2.speed,
+  };
 }
 
 /**

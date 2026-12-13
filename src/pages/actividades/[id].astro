@@ -37,6 +37,8 @@ import {
 import { card } from '../../lib/ui';
 import Collapsible from '../../components/Collapsible.astro';
 import DataTable from '../../components/DataTable.astro';
+import RelatedLink from '../../components/RelatedLink.astro';
+import { cardiacDrift, DRIFT_MIN_S, DRIFT_STEADY_PCT } from '../../lib/drift';
 import { bucketTable } from '../../lib/chart-table';
 
 const id = Number(Astro.params.id);
@@ -125,6 +127,12 @@ const neighborLabel = (a: Activity) => `${activityLabel(a.typeKey)} · ${shortDa
 
 // ---------- Derivados ----------
 const kind = run ? kindOf(run.typeKey) : 'other';
+// Deriva cardiaca: solo en carreras continuas de 60 min o más (con el desacoplamiento del FIT)
+const drift =
+  run && /run/.test(run.typeKey) && run.movingS >= DRIFT_MIN_S && track?.decoupling
+    ? cardiacDrift(track.decoupling)
+    : undefined;
+const signedInt = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x))}`;
 const swim = kind === 'swim';
 const cycling = kind === 'cycling';
 const x = run?.extra;
@@ -704,6 +712,61 @@ const label = 'type-label';
               ))}
             </div>
             {stripTable && <DataTable title="Series de la actividad" table={stripTable} />}
+          </section>
+        )}
+
+        {/* ---------- Deriva cardiaca (tiradas continuas largas) ---------- */}
+        {drift && track?.decoupling && (
+          <section class:list={[card, 'min-w-0 p-4']} aria-labelledby="deriva">
+            <h2 id="deriva" class="type-card">
+              Deriva cardiaca
+            </h2>
+            {drift.steady ? (
+              <p class="mt-1 max-w-[80ch] text-sm">
+                En la 2.ª mitad, la FC {drift.hrDelta >= 0 ? 'subió' : 'bajó'}{' '}
+                <span class="font-semibold tabular-nums">{Math.abs(Math.round(drift.hrDelta))} ppm</span> con un ritmo
+                parecido · desacoplamiento{' '}
+                <span class:list={['font-semibold tabular-nums', drift.tone.cls]}>
+                  {km(drift.decouplingPct)} % ({drift.tone.word})
+                </span>
+              </p>
+            ) : (
+              <p class="mt-1 max-w-[80ch] text-sm">
+                El ritmo cambió {signedInt(drift.speedChangePct)} % de una mitad a otra: con un cambio así, lo que
+                cambia la FC no es deriva y no se compara.{' '}
+                <span class="text-muted-foreground">
+                  Desacoplamiento {km(drift.decouplingPct)} % ({drift.tone.word}), orientativo.
+                </span>
+              </p>
+            )}
+            <dl class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:max-w-md">
+              <div>
+                <dt class="type-label">1.ª mitad</dt>
+                <dd class="tabular-nums">
+                  <span class="font-semibold">{Math.round(track.decoupling.hr1)} ppm</span>
+                  <span class="text-muted-foreground"> · {pace(1000 / track.decoupling.speed1)} /km</span>
+                </dd>
+              </div>
+              <div>
+                <dt class="type-label">2.ª mitad</dt>
+                <dd class="tabular-nums">
+                  <span class="font-semibold">{Math.round(track.decoupling.hr2)} ppm</span>
+                  <span class="text-muted-foreground"> · {pace(1000 / track.decoupling.speed2)} /km</span>
+                </dd>
+              </div>
+            </dl>
+            <Collapsible summary="Cómo se calcula y cómo leerla" class="mt-2">
+              <p class="max-w-[80ch] text-xs text-muted-foreground">
+                FC media y ritmo ajustado por pendiente de cada mitad (en movimiento, sin paradas), sin los 10 primeros
+                minutos. Si el ritmo se mantiene (±{DRIFT_STEADY_PCT} %), lo que sube la FC es deriva: calor,
+                deshidratación o falta de base aeróbica. El desacoplamiento resume las dos cosas (cuánto cae ritmo ÷
+                FC): por debajo del 5 % suele indicar buena base. El calor, la hidratación y el sueño la cambian mucho:
+                compárala contigo mismo y en condiciones parecidas, no con una cifra fija. Orientativo.
+              </p>
+            </Collapsible>
+            <RelatedLink href="/rendimiento#desacoplamiento" class="mt-1">
+              Tus últimas tiradas largas, en Rendimiento
+            </RelatedLink>
           </section>
         )}
 
