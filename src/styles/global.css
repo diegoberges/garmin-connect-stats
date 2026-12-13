@@ -154,6 +154,39 @@ html {
   fill: var(--foreground);
 }
 
+/* Tooltips de ApexCharts: Flowbite impone fondos blancos sin clase .dark mientras --color-heading va en claro */
+.apexcharts-canvas .apexcharts-tooltip {
+  background-color: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+}
+.apexcharts-canvas .apexcharts-tooltip .apexcharts-tooltip-title {
+  background-color: var(--muted) !important;
+  border-bottom: 1px solid var(--border) !important;
+  color: var(--popover-foreground) !important;
+}
+.apexcharts-canvas .apexcharts-tooltip-series-group.apexcharts-active {
+  background-color: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+}
+.apexcharts-canvas .apexcharts-tooltip .apexcharts-tooltip-text-y-label {
+  color: var(--muted-foreground) !important;
+}
+.apexcharts-canvas .apexcharts-tooltip .apexcharts-tooltip-text-y-value {
+  color: var(--popover-foreground) !important;
+}
+.apexcharts-canvas .apexcharts-xaxistooltip {
+  background-color: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+}
+.apexcharts-canvas .apexcharts-xaxistooltip::after,
+.apexcharts-canvas .apexcharts-xaxistooltip::before {
+  border-bottom-color: var(--popover) !important;
+}
+
 /* =====================================================================================
    TOQUE OCHENTERO (estilo oficial, ver DESIGN.md): tipografía y formas retro con los tonos neutros
    de shadcn, sin neones. Todo en este bloque para poder ajustarlo de una vez.

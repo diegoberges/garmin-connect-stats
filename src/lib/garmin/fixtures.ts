@@ -18,6 +18,7 @@ const ROUTES: [RegExp, string][] = [
   [/\/dailySleepSummariesByDate$/, 'sleep-7d'],
   [/\/sleep\/dailySleep$/, 'sleep-today'],
   [/\/hrv\/daily\//, 'hrv-7d'],
+  [/\/wellness\/dailyHeartRate$/, 'heart-rate-yesterday'],
   [/\/userprofile\/settings$/, 'profile'],
   [/\/fitnessage\/v2\//, 'fitness-age'],
 ];
@@ -31,11 +32,30 @@ function dailyRange(pathname: string, q: URLSearchParams): [string, string] | un
   return m ? [m[1], m[2]] : undefined;
 }
 
-/** Repite los elementos capturados en cada día del rango, con su calendarDate reescrita. */
+/** Repite los elementos capturados en cada día del rango, con su fecha (y marcas horarias de sueño) reescritas. */
 function spread<T extends { calendarDate: string }>(items: T[], [from, to]: [string, string]): T[] {
   if (!items.length) return [];
   const out: T[] = [];
-  for (let d = from, i = 0; d <= to; d = addDays(d, 1), i++) out.push({ ...items[i % items.length], calendarDate: d });
+  for (let d = from, i = 0; d <= to; d = addDays(d, 1), i++) {
+    const src = items[i % items.length] as Record<string, unknown>;
+    const deltaDays = Math.round(
+      (Date.parse(`${d}T12:00:00Z`) - Date.parse(`${src.calendarDate}T12:00:00Z`)) / 86_400_000,
+    );
+    const deltaMs = deltaDays * 86_400_000;
+    const shiftNum = (k: string) => (typeof src[k] === 'number' ? (src[k] as number) + deltaMs : src[k]);
+    out.push({
+      ...src,
+      calendarDate: d,
+      ...(src.sleepStartTimestampLocal !== undefined
+        ? {
+            sleepStartTimestampLocal: shiftNum('sleepStartTimestampLocal'),
+            sleepEndTimestampLocal: shiftNum('sleepEndTimestampLocal'),
+            sleepStartTimestampGMT: shiftNum('sleepStartTimestampGMT'),
+            sleepEndTimestampGMT: shiftNum('sleepEndTimestampGMT'),
+          }
+        : {}),
+    } as T);
+  }
   return out;
 }
 
@@ -140,6 +160,22 @@ function serveFixture(req: Request): Response {
   if (range && file === 'hrv-7d') {
     const src = JSON.parse(body) as { hrvSummaries: { calendarDate: string }[] };
     return json({ ...src, hrvSummaries: spread(src.hrvSummaries, range) });
+  }
+  if (file === 'daily-summary' && searchParams.get('calendarDate')) {
+    const src = JSON.parse(body) as Record<string, unknown>;
+    return json({ ...src, calendarDate: searchParams.get('calendarDate') });
+  }
+  if (file === 'heart-rate-yesterday' && searchParams.get('date')) {
+    const target = searchParams.get('date')!;
+    const src = JSON.parse(body) as {
+      calendarDate?: string;
+      startTimestampGMT?: string;
+      heartRateValues?: [number, number | null][];
+    };
+    const baseDate = src.calendarDate ?? src.startTimestampGMT?.slice(0, 10);
+    const deltaMs = baseDate ? Date.parse(`${target}T12:00:00Z`) - Date.parse(`${baseDate}T12:00:00Z`) : 0;
+    const heartRateValues = (src.heartRateValues ?? []).map(([t, v]) => [t + deltaMs, v]);
+    return json({ ...src, calendarDate: target, heartRateValues });
   }
   return new Response(body, { headers: { 'Content-Type': 'application/json' } });
 }

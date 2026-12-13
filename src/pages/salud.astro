@@ -18,21 +18,29 @@ import {
   getActivities,
   getAllActivities,
   getDailyHealth,
+  getFitnessAge,
   getHeartHistory,
   getHrReference,
+  getNightRawData,
+  getSedentaryHistory,
   getWeights,
-  getFitnessAge,
   type Activity,
   type DayHealth,
   type FitnessAge,
+  type NightRawData,
+  type SedentaryDay,
+  type WeightEntry,
 } from '../lib/garmin';
 import { addDays, isoDate, weekStart } from '../lib/dates';
 import { mean } from '../lib/stats';
 import {
+  HRV_SD_FACTOR,
   RHR_ALERT_BPM,
+  RHR_MIN_ALERT_BPM,
   RHR_WINDOW,
-  deltaTrend,
+  hrvAdaptation,
   hrvTrend,
+  rhrTrend,
   stepTarget,
   todayStatus,
   weeklyIntensity,
@@ -44,10 +52,22 @@ import { type AlertLevel, alertHistory, resolveThresholds, type SleepFatigueAler
 import { WARMUP_DAYS, estimateHrParams } from '../lib/load';
 import { formStatus, freshnessByDate } from '../lib/form-status';
 import { READINESS_WEIGHTS, readiness, readinessLabel } from '../lib/readiness';
-import { weightChange, weightTrend } from '../lib/weight';
+import { weightChange, weightSpanDays, weightTrend } from '../lib/weight';
 import { card } from '../lib/ui';
 import { fmt } from '../scripts/chart-options';
-import { bmi, bmiCategory, quarterChange, sleepRegularity, weeklyMean, yearRange } from '../lib/long-term';
+import {
+  SLEEP_LOW_EFFICIENCY_PCT,
+  bmi,
+  bmiCategory,
+  quarterChange,
+  sleepEfficiency,
+  sleepQuality,
+  sleepRegularity,
+  weeklyMean,
+  yearRange,
+} from '../lib/long-term';
+import { buildNightProfile } from '../lib/night-profile';
+import { MVPA_OFFSET_MIN, SEDENTARY_HIGH_H, analyzeSedentary } from '../lib/sedentary';
 
 /** 90 días: 60 para las líneas base + 30 visibles; también cubre 12 semanas de minutos de intensidad. */
 const FETCH_DAYS = 90;
@@ -61,13 +81,16 @@ let all: DayHealth[] = [];
 let fitness: FitnessAge | undefined;
 let acts: Activity[] | undefined;
 let hrRef: { restingHr: number; maxHr: number } | undefined;
-let weights: { date: string; kg: number }[] = [];
+let weights: WeightEntry[] = [];
 let heart: DayHealth[] | undefined;
+let sedentaryDays: SedentaryDay[] = [];
+let nightRaw: NightRawData | undefined;
 let error: unknown;
 if (client) {
   try {
     const from = addDays(today, -(FETCH_DAYS - 1));
-    [all, fitness, acts, hrRef, weights, heart] = await Promise.all([
+    const heartFrom = addDays(weekStart(today), -7 * 51);
+    [all, fitness, acts, hrRef, weights, heart, sedentaryDays] = await Promise.all([
       // Si la salud diaria falla, la página dice el error pero sigue mostrando el estado de forma (sale de las
       // actividades): un fallo parcial no se come toda la página
       getDailyHealth(client, from, today).catch((err) => {
@@ -82,9 +105,15 @@ if (client) {
       ),
       getHrReference(client).catch(() => undefined),
       getWeights(client, from, today).catch(() => []),
-      // 12 meses de FC en reposo y VFC (memo de 6 h); si falla, la página se muestra sin esas gráficas
-      getHeartHistory(client, addDays(today, -363), today).catch(() => undefined),
+      // 12 meses (52 semanas completas) para las vistas anuales; si falla, la página se muestra sin ellas
+      getHeartHistory(client, heartFrom, today).catch(() => undefined),
+      // Sedentarismo de los últimos 7 días cerrados; si falta en el reloj, no bloquea la página
+      getSedentaryHistory(client, addDays(today, -7), addDays(today, -1)).catch(() => []),
     ]);
+    const latestNight = all.findLast((d) => d.sleepS !== undefined || d.hrvLastNight !== undefined);
+    if (!error && latestNight) {
+      nightRaw = await getNightRawData(client, latestNight).catch(() => undefined);
+    }
   } catch (err) {
     error = err;
   }
@@ -215,8 +244,10 @@ const zText = (z: number) => `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1).re
 const alertT = resolveThresholds(Astro.locals.settings.alert);
 const alerts = alertHistory(all, addDays(today, -(VIEW_DAYS - 1)), today, alertT).reverse();
 
-// ---------- Recuperación (30 días con banda) ----------
+// ---------- Recuperación (30 días con banda + estabilidad CV y perfil intra-noche) ----------
 const hrv = hrvTrend(all).slice(offset);
+const lastHrv = hrv.findLast((p) => p.avg7 !== undefined);
+const hrvAdapt = lastHrv ? hrvAdaptation(lastHrv) : undefined;
 const hrvSpec: ChartSpec = {
   type: 'line',
   categories: cats,
@@ -230,15 +261,17 @@ const hrvSpec: ChartSpec = {
   ],
   format: 'ms',
 };
-const rhr = deltaTrend(all, (d) => d.restingHr, RHR_WINDOW).slice(offset);
+const rhr = rhrTrend(all).slice(offset);
+const lastRhrThreshold = rhr.findLast((p) => p.threshold !== undefined)?.threshold ?? RHR_ALERT_BPM;
 const rhrSpec: ChartSpec = {
   type: 'line',
   categories: cats,
   band: {
-    name: `Habitual ±${RHR_ALERT_BPM} ppm`,
-    data: rhr.map((p) =>
-      p.base !== undefined ? [Math.round(p.base - RHR_ALERT_BPM), Math.round(p.base + RHR_ALERT_BPM)] : null,
-    ),
+    name: 'Tu banda habitual',
+    data: rhr.map((p) => {
+      const th = p.threshold ?? RHR_ALERT_BPM;
+      return p.base !== undefined ? [Math.round((p.base - th) * 10) / 10, Math.round((p.base + th) * 10) / 10] : null;
+    }),
   },
   series: [{ name: 'FC en reposo', data: rhr.map((p) => v(p.value)), color: 2, endLabel: true }],
   format: 'bpm',
@@ -276,12 +309,15 @@ const sleepSpec: ChartSpec = {
 };
 const levelText = (a?: SleepFatigueAlert) => (a ? (a.level === 'high' ? 'Alto' : 'Aviso') : '—');
 const sleepTable = {
-  headers: ['Noche', 'Sueño', 'Alerta', 'Noches cortas (7 d)'],
+  headers: ['Noche', 'Sueño', 'Eficiencia', 'Despierto', 'Alerta', 'Noches cortas (7 d)'],
   rows: view.toReversed().map((d) => {
     const a = alertByDate.get(d.date);
+    const eff = sleepEfficiency(d);
     return [
       dayLabel(d.date),
       d.sleepS !== undefined ? hoursMinutes(d.sleepS) : '—',
+      eff !== undefined ? `${Math.round(eff)} %` : '—',
+      d.awakeS !== undefined ? hoursMinutes(d.awakeS) : '—',
       levelText(a),
       a ? `${a.shortNights} de ${a.nightsWithData}` : '—',
     ];
@@ -293,6 +329,32 @@ const avgSleep = sleptNights.length ? mean(sleptNights.map((d) => d.sleepS!)) : 
 const pct7h = sleptNights.length
   ? (sleptNights.filter((d) => d.sleepS! >= 7 * 3600).length / sleptNights.length) * 100
   : undefined;
+const sleepQual = sleepQuality(view);
+const nightProfile = nightRaw ? buildNightProfile(nightRaw) : undefined;
+const nightHrSpec: ChartSpec | undefined =
+  nightProfile && nightProfile.hrBins.length >= 4
+    ? {
+        type: 'line',
+        categories: nightProfile.hrBins.map((b) => b.label),
+        series: [{ name: 'FC nocturna', data: nightProfile.hrBins.map((b) => b.bpm), color: 2, points: false }],
+        format: 'bpm',
+        height: 200,
+        minSpan: 10,
+      }
+    : undefined;
+const nightHrvSpec: ChartSpec | undefined =
+  nightProfile && nightProfile.hrvBins.length >= 4
+    ? {
+        type: 'line',
+        categories: nightProfile.hrvBins.map((b) => b.label),
+        series: [
+          { name: 'VFC (bloques de 15 min)', data: nightProfile.hrvBins.map((b) => b.ms), color: 3, points: false },
+        ],
+        format: 'ms',
+        height: 180,
+        minSpan: 20,
+      }
+    : undefined;
 
 // ---------- Vida sana ----------
 const intensity = weeklyIntensity(all, WEEKS, today, acts ?? []);
@@ -344,6 +406,7 @@ const leverFmt = (x: number) => (Number.isInteger(x) ? int(x) : km(x));
 // ---------- Peso (media de 7 días) ----------
 const wTrend = weightTrend(weights);
 const wChange = weightChange(wTrend);
+const wSpanDays = weightSpanDays(wTrend);
 const weightSpec: ChartSpec = {
   type: 'line',
   categories: wTrend.map((w) => shortDate(w.date)),
@@ -361,8 +424,31 @@ const lastWeight = wTrend.at(-1);
 const garminBmi = fitness?.levers.find((l) => l.key === 'bmi')?.value;
 const bmiNow = lastWeight && heightCm ? bmi(lastWeight.avg7, heightCm) : garminBmi;
 const bmiSource = lastWeight && heightCm ? '' : ', de Garmin';
+const bodyCompParts = [
+  lastWeight?.bodyFatPct !== undefined ? `grasa ${km(lastWeight.bodyFatPct)} %` : undefined,
+  lastWeight?.muscleMassKg !== undefined ? `músculo ${km(lastWeight.muscleMassKg)} kg` : undefined,
+].filter(Boolean);
 
-// ---------- Regularidad del sueño (30 días) ----------
+// ---------- Sedentarismo frente a AFMV (Ekelund 2020) ----------
+const sedentarySummary = analyzeSedentary(sedentaryDays, all, acts ?? []);
+const recentFloors = all
+  .slice(-8, -1)
+  .map((d) => d.floorsAscended)
+  .filter((x): x is number => x !== undefined);
+const avgFloors = recentFloors.length >= 3 ? mean(recentFloors) : undefined;
+const sedSpec: ChartSpec | undefined = sedentarySummary && {
+  type: 'bar',
+  categories: sedentarySummary.days.map((d) => shortDate(d.date)),
+  series: [
+    { name: 'Sedentario (h)', data: sedentarySummary.days.map((d) => Math.round(d.sedentaryH * 10) / 10), color: 4 },
+  ],
+  format: 'dec1',
+  yMin: 0,
+  reference: { value: SEDENTARY_HIGH_H, label: '9,5 h' },
+  height: 200,
+};
+
+// ---------- Regularidad del sueño (30 días, con SJLsc) ----------
 const regularity = sleepRegularity(all, today);
 const regSpec: ChartSpec | undefined = regularity && {
   type: 'rangeBar',
@@ -382,13 +468,23 @@ const regSpec: ChartSpec | undefined = regularity && {
 };
 const clock = (minFromNoon: number) => fmt('clock', minFromNoon);
 const mins = (m: number) => `${Math.round(m)} min`;
+function jetlagDirection(signedMin: number | undefined): string {
+  if (signedMin === undefined || Math.abs(signedMin) < 15) return '';
+  return signedMin > 0 ? ' (más tarde)' : ' (más pronto)';
+}
 
-// ---------- FC en reposo y VFC a 12 meses ----------
+// ---------- Vistas a 12 meses (VFC, FC en reposo, sueño, intensidad y pasos) ----------
 const rhr52 = heart ? weeklyMean(heart, (d) => d.restingHr, 52, today) : [];
 const hrv52 = heart ? weeklyMean(heart, (d) => d.hrvLastNight, 52, today, true) : [];
+const sleep52 = heart ? weeklyMean(heart, (d) => d.sleepS, 52, today) : [];
+const steps52 = heart ? weeklyMean(heart, (d) => d.steps, 52, today) : [];
+const intensity52 = heart ? weeklyIntensity(heart, 52, today, acts ?? []) : [];
 const rhrChange = quarterChange(rhr52);
 const hrvChange = quarterChange(hrv52);
-const has52 = (ws: typeof rhr52) => ws.filter((w) => w.value !== undefined).length >= 8;
+const sleepChange = quarterChange(sleep52);
+const stepsChange = quarterChange(steps52);
+const has52 = (ws: { value?: number }[]) => ws.filter((w) => w.value !== undefined).length >= 8;
+const hasInt52 = intensity52.filter((w) => w.total > 0).length >= 8;
 /** Semana con año ("1 dic 2025"): en 12 meses el mismo mes aparece dos veces. */
 const weekLabel = (week: string) => `${shortDate(week)} ${week.slice(0, 4)}`;
 const weekSpec = (
@@ -397,8 +493,10 @@ const weekSpec = (
   format: ChartSpec['format'],
   color: 1 | 2,
   minSpan: number,
+  reference?: ChartSpec['reference'],
 ): ChartSpec => {
   const range = yearRange(ws);
+  const roundVal = (x: number) => (format === 'hm' || format === 'int' ? Math.round(x) : Math.round(x * 10) / 10);
   return {
     type: 'line',
     categories: ws.map((w) => weekLabel(w.week)),
@@ -406,32 +504,55 @@ const weekSpec = (
     band: range
       ? {
           name: 'Tu rango del año',
-          data: ws.map(() => [Math.round(range.low * 10) / 10, Math.round(range.high * 10) / 10]),
+          data: ws.map(() => [roundVal(range.low), roundVal(range.high)]),
         }
       : undefined,
-    series: [{ name, data: ws.map((w) => (w.value === undefined ? null : Math.round(w.value * 10) / 10)), color }],
+    series: [{ name, data: ws.map((w) => (w.value === undefined ? null : roundVal(w.value))), color }],
     format,
     height: 220,
     minSpan,
+    ...(reference ? { reference } : {}),
   };
 };
-// Vista de VFC y FC en reposo (30 días o 12 meses): por enlace (?vfc=12m, ?fc=12m), como el resto de filtros
-type HeartView = '30d' | '12m';
-const viewParam = (key: string, ok: boolean): HeartView =>
-  ok && Astro.locals.query.get(key) === '12m' ? '12m' : '30d';
+const intensity52Spec: ChartSpec = {
+  type: 'bar',
+  stacked: true,
+  categories: intensity52.map((w) => weekLabel(w.week)),
+  series: [
+    { name: 'Moderados', data: intensity52.map((w) => w.moderate), color: 1 },
+    { name: 'Vigorosos (×2)', data: intensity52.map((w) => w.vigorousX2), color: 2 },
+  ],
+  format: 'int',
+  reference: { value: 150, label: 'OMS 150 min' },
+  yMin: 0,
+  yMax: Math.max(180, Math.ceil((Math.max(...intensity52.map((w) => w.total), 0) * 1.1) / 30) * 30),
+};
+// Selectores de periodo (?vfc=12m, ?fc=12m, ?sueno=12m, ?intensidad=12m, ?pasos=12m)
+type HealthView = 'short' | '12m';
+const viewParam = (key: string, ok: boolean): HealthView =>
+  ok && Astro.locals.query.get(key) === '12m' ? '12m' : 'short';
 const hrvView = viewParam('vfc', has52(hrv52));
 const rhrView = viewParam('fc', has52(rhr52));
-const VIEW_ANCHOR = { vfc: 'vfc', fc: 'fc-reposo' } as const;
-function viewItems(key: keyof typeof VIEW_ANCHOR, current: HeartView) {
-  const href = (v: HeartView) => {
+const sleepView = viewParam('sueno', has52(sleep52));
+const intensityView = viewParam('intensidad', hasInt52);
+const stepsView = viewParam('pasos', has52(steps52));
+const VIEW_ANCHOR = {
+  vfc: 'vfc',
+  fc: 'fc-reposo',
+  sueno: 'alertas',
+  intensidad: 'intensidad',
+  pasos: 'pasos',
+} as const;
+function viewItems(key: keyof typeof VIEW_ANCHOR, current: HealthView, shortLabel = '30 días') {
+  const href = (mode: HealthView) => {
     const q = new URLSearchParams(Astro.locals.query);
-    if (v === '12m') q.set(key, '12m');
+    if (mode === '12m') q.set(key, '12m');
     else q.delete(key);
     const qs = q.toString();
     return `${qs ? `?${qs}` : Astro.url.pathname}#${VIEW_ANCHOR[key]}`;
   };
   return [
-    { href: href('30d'), label: '30 días', active: current === '30d' },
+    { href: href('short'), label: shortLabel, active: current === 'short' },
     { href: href('12m'), label: '12 meses', active: current === '12m' },
   ];
 }
@@ -439,6 +560,16 @@ function changeText(c: typeof rhrChange, unit: string): string {
   if (!c) return '';
   if (Math.abs(c.diff) < 0.05) return ` · sin cambio (±0 ${unit}) del primer al último trimestre`;
   return ` · ${c.diff > 0 ? '+' : '−'}${km(Math.abs(c.diff))} ${unit} del primer al último trimestre`;
+}
+function sleepChangeText(c: typeof sleepChange): string {
+  if (!c) return '';
+  if (Math.abs(c.diff) < 60) return ' · sin cambio del primer al último trimestre';
+  return ` · ${c.diff > 0 ? '+' : '−'}${hoursMinutes(Math.abs(c.diff))} del primer al último trimestre`;
+}
+function stepsChangeText(c: typeof stepsChange): string {
+  if (!c) return '';
+  if (Math.abs(c.diff) < 50) return ' · sin cambio del primer al último trimestre';
+  return ` · ${c.diff > 0 ? '+' : '−'}${int(Math.abs(c.diff))} pasos/día del primer al último trimestre`;
 }
 
 // ---------- Contexto ----------
@@ -645,67 +776,126 @@ const TONE = {
               <dt class="type-label">Noches de 7 h o más</dt>
               <dd class="type-value whitespace-nowrap">{pct7h !== undefined ? `${Math.round(pct7h)} %` : '—'}</dd>
             </div>
+            {sleepQual.avgEfficiencyPct !== undefined && (
+              <div>
+                <dt class="type-label">Eficiencia media</dt>
+                <dd
+                  class:list={[
+                    'type-value whitespace-nowrap',
+                    sleepQual.avgEfficiencyPct < SLEEP_LOW_EFFICIENCY_PCT && 'text-amber-300',
+                  ]}
+                >
+                  {Math.round(sleepQual.avgEfficiencyPct)} %
+                </dd>
+              </div>
+            )}
+            {sleepQual.avgWasoS !== undefined && (
+              <div>
+                <dt class="type-label">Despierto / noche</dt>
+                <dd class="type-value whitespace-nowrap">{hoursMinutes(sleepQual.avgWasoS)}</dd>
+                {sleepQual.avgAwakeCount !== undefined && (
+                  <dd class="text-xs text-muted-foreground">{km(sleepQual.avgAwakeCount)} despertares de media</dd>
+                )}
+              </div>
+            )}
+            {sleepQual.napDays > 0 && (
+              <div>
+                <dt class="type-label">Siestas (30 d)</dt>
+                <dd class="text-sm font-semibold tabular-nums">
+                  {sleepQual.napDays} {sleepQual.napDays === 1 ? 'día' : 'días'} · {hoursMinutes(sleepQual.totalNapS)}
+                </dd>
+              </div>
+            )}
           </dl>
           <div class="min-w-0">
-            <h3 id="alertas-titulo" class="type-card">
-              Horas de sueño y alertas de fatiga
-            </h3>
-            <p class="max-w-prose text-sm text-muted-foreground">
-              La línea es la necesidad que calcula Garmin; en color, las noches en que saltó la alerta de fatiga.
-            </p>
-            <p class="mt-2 text-sm font-medium">
-              {alerts.length === 0
-                ? `Ninguna alerta en los últimos ${VIEW_DAYS} días.`
-                : `${alerts.length} ${alerts.length === 1 ? 'noche' : 'noches'} con alerta en los últimos ${VIEW_DAYS} días${
-                    alerts.some((x) => x.level === 'high')
-                      ? ` (${alerts.filter((x) => x.level === 'high').length} de nivel alto)`
-                      : ''
-                  }.`}
-            </p>
-            <figure
-              class="mt-2 w-full min-w-0"
-              data-chart={JSON.stringify(sleepSpec)}
-              aria-label="Horas de sueño por noche, con las noches de alerta de fatiga destacadas"
-              style="min-height:260px"
-            />
-            <details class="mt-2 text-sm">
-              <summary class="cursor-pointer select-none text-muted-foreground hover:text-foreground pointer-coarse:py-2.5">
-                Ver datos
-              </summary>
-              <section class="mt-2 max-h-72 overflow-auto" tabindex="0" aria-labelledby="datos-sueno">
-                <table class="w-full text-left text-xs">
-                  <caption id="datos-sueno" class="sr-only">
-                    Horas de sueño y alertas de fatiga de los últimos {VIEW_DAYS} días
-                  </caption>
-                  <thead class="sticky top-0 text-muted-foreground bg-muted/50">
-                    <tr>
-                      {sleepTable.headers.map((h) => (
-                        <th scope="col" class="px-2 py-1 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody class="tabular-nums">
-                    {sleepTable.rows.map((r) => (
-                      <tr class="border-b border-border">
-                        {r.map((c) => (
-                          <td class="px-2 py-1">{c}</td>
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <h3 id="alertas-titulo" class="type-card">
+                Horas de sueño y alertas de fatiga
+              </h3>
+              {has52(sleep52) && (
+                <FilterGroup size="sm" label="Periodo del sueño" items={viewItems('sueno', sleepView)} />
+              )}
+            </div>
+            {sleepView === '12m' ? (
+              <>
+                <p class="mt-1.5 max-w-prose text-sm text-muted-foreground">
+                  Media semanal de los últimos 12 meses frente a tu rango del año{sleepChangeText(sleepChange)}.
+                </p>
+                <figure
+                  class="mt-2 w-full min-w-0"
+                  data-chart={JSON.stringify(weekSpec('Sueño', sleep52, 'hm', 1, 2 * 3600))}
+                  aria-label="Media semanal de horas de sueño en los últimos 12 meses"
+                  style="min-height:220px"
+                />
+                <DataTable
+                  title="Media semanal de sueño (12 meses)"
+                  table={{
+                    headers: ['Semana', 'Media', 'Noches'],
+                    rows: sleep52.map((w) => [weekLabel(w.week), hoursMinutes(w.value), int(w.days)]),
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <p class="mt-1.5 max-w-prose text-sm text-muted-foreground">
+                  La línea es la necesidad que calcula Garmin; en color, las noches en que saltó la alerta de fatiga.
+                </p>
+                <p class="mt-2 text-sm font-medium">
+                  {alerts.length === 0
+                    ? `Ninguna alerta en los últimos ${VIEW_DAYS} días.`
+                    : `${alerts.length} ${alerts.length === 1 ? 'noche' : 'noches'} con alerta en los últimos ${VIEW_DAYS} días${
+                        alerts.some((x) => x.level === 'high')
+                          ? ` (${alerts.filter((x) => x.level === 'high').length} de nivel alto)`
+                          : ''
+                      }.`}
+                </p>
+                <figure
+                  class="mt-2 w-full min-w-0"
+                  data-chart={JSON.stringify(sleepSpec)}
+                  aria-label="Horas de sueño por noche, con las noches de alerta de fatiga destacadas"
+                  style="min-height:260px"
+                />
+                <details class="mt-2 text-sm">
+                  <summary class="cursor-pointer select-none text-muted-foreground hover:text-foreground pointer-coarse:py-2.5">
+                    Ver datos
+                  </summary>
+                  <section class="mt-2 max-h-72 overflow-auto" tabindex="0" aria-labelledby="datos-sueno">
+                    <table class="w-full text-left text-xs">
+                      <caption id="datos-sueno" class="sr-only">
+                        Horas de sueño, eficiencia y alertas de fatiga de los últimos {VIEW_DAYS} días
+                      </caption>
+                      <thead class="sticky top-0 text-muted-foreground bg-muted/50">
+                        <tr>
+                          {sleepTable.headers.map((h) => (
+                            <th scope="col" class="px-2 py-1 font-medium">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody class="tabular-nums">
+                        {sleepTable.rows.map((r) => (
+                          <tr class="border-b border-border">
+                            {r.map((c) => (
+                              <td class="px-2 py-1">{c}</td>
+                            ))}
+                          </tr>
                         ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            </details>
-            <Collapsible summary="Cómo se calcula" class="mt-1">
-              <p class="max-w-prose text-xs text-muted-foreground">
-                Alerta: anoche menos de {hm1(alertT.lastNightH)} h y al menos {alertT.minShortNights} noches de menos de{' '}
-                {hm1(alertT.shortNightH)} h en 7 días; nivel alto si además baja la VFC o sube la FC en reposo. Los
-                umbrales se cambian en tu perfil. La duración pesa más que las fases, que en reloj de muñeca son poco
-                fiables. Orientativa.
-              </p>
-            </Collapsible>
+                      </tbody>
+                    </table>
+                  </section>
+                </details>
+                <Collapsible summary="Cómo se calcula" class="mt-1">
+                  <p class="max-w-prose text-xs text-muted-foreground">
+                    Alerta: anoche menos de {hm1(alertT.lastNightH)} h y al menos {alertT.minShortNights} noches de
+                    menos de {hm1(alertT.shortNightH)} h en 7 días; nivel alto si además baja la VFC o sube la FC en
+                    reposo. La eficiencia divide tiempo dormido entre dormido + despierto (referencia ≥{' '}
+                    {SLEEP_LOW_EFFICIENCY_PCT} %). La duración y la continuidad pesan más que las fases, poco fiables en
+                    muñeca. Orientativa.
+                  </p>
+                </Collapsible>
+              </>
+            )}
           </div>
         </section>
 
@@ -735,13 +925,16 @@ const TONE = {
                     <dd class:list={['type-value', regularity.socialJetlag > 60 && 'text-amber-300']}>
                       {hoursMinutes(regularity.socialJetlag * 60)}
                     </dd>
+                    {jetlagDirection(regularity.socialJetlagSigned) && (
+                      <dd class="text-xs text-muted-foreground">{jetlagDirection(regularity.socialJetlagSigned)}</dd>
+                    )}
                   </div>
                 )}
               </dl>
               <p class="mt-3 text-xs text-muted-foreground">
                 {regularity.nights.length} noches. ± es la variación típica de un día a otro: menos de 30 min es
-                regular. Jet lag social: cuánto se desplaza tu sueño el fin de semana (más de 1 h se asocia a peor salud
-                metabólica). Orientativo.
+                regular. Jet lag social corregido por sueño (Jankowski): cuánto se desplaza tu horario el fin de semana
+                sin confundir dormir más para recuperar (más de 1 h se asocia a peor salud metabólica). Orientativo.
               </p>
             </div>
             <div class="min-w-0">
@@ -756,6 +949,90 @@ const TONE = {
             </div>
           </section>
         )}
+
+        {nightProfile && (nightHrSpec || nightHrvSpec) && (
+          <section
+            id="anoche"
+            class:list={[card, 'grid scroll-mt-4 gap-6 p-4 lg:grid-cols-[14rem_1fr]']}
+            aria-labelledby="anoche-titulo"
+          >
+            <div>
+              <h3 id="anoche-titulo" class="type-card">
+                Anoche por dentro
+              </h3>
+              {nightText && <p class="mt-1 text-xs text-muted-foreground">{nightText.replace(/^n/, 'N')}</p>}
+              <dl class="mt-3 grid grid-cols-2 gap-3 text-sm lg:grid-cols-1">
+                {nightProfile.nadir && (
+                  <div>
+                    <dt class="type-label">Nadir de FC</dt>
+                    <dd class="type-value whitespace-nowrap">
+                      {nightProfile.nadir.bpm} ppm · {nightProfile.nadir.timeLabel}
+                    </dd>
+                    <dd
+                      class:list={[
+                        'text-xs font-medium',
+                        nightProfile.nadir.timing === 'late' ? 'text-amber-300' : 'text-green-400',
+                      ]}
+                    >
+                      {nightProfile.nadir.label} ({nightProfile.nadir.pctOfNight} % de la noche)
+                    </dd>
+                  </div>
+                )}
+                {lastNight?.sleepAvgHr !== undefined && (
+                  <div>
+                    <dt class="type-label">FC media nocturna</dt>
+                    <dd class="type-value whitespace-nowrap">{Math.round(lastNight.sleepAvgHr)} ppm</dd>
+                  </div>
+                )}
+                {lastNight?.hrvPeak5m !== undefined && (
+                  <div>
+                    <dt class="type-label">Pico VFC (5 min)</dt>
+                    <dd class="type-value whitespace-nowrap">{Math.round(lastNight.hrvPeak5m)} ms</dd>
+                  </div>
+                )}
+              </dl>
+              {nightProfile.nadir && <p class="mt-3 text-xs text-muted-foreground">{nightProfile.nadir.detail}</p>}
+            </div>
+            <div class="min-w-0 space-y-4">
+              {nightHrSpec && (
+                <div>
+                  <p class="text-sm text-muted-foreground">FC durante el sueño (bloques de 15 min)</p>
+                  <figure
+                    class="mt-2 w-full min-w-0"
+                    data-chart={JSON.stringify(nightHrSpec)}
+                    aria-label="Frecuencia cardiaca durante el sueño en bloques de 15 minutos"
+                    style="min-height:200px"
+                  />
+                  <DataTable title="FC nocturna (15 min)" spec={nightHrSpec} categoryLabel="Hora" />
+                </div>
+              )}
+              {nightHrvSpec && (
+                <div>
+                  <p class="text-sm text-muted-foreground">
+                    VFC durante el sueño (bloques de 15 min)
+                    {nightProfile.hrvSplit &&
+                      ` · 1.ª mitad ${Math.round(nightProfile.hrvSplit.firstHalfMs)} ms, 2.ª ${Math.round(nightProfile.hrvSplit.secondHalfMs)} ms`}
+                  </p>
+                  <figure
+                    class="mt-2 w-full min-w-0"
+                    data-chart={JSON.stringify(nightHrvSpec)}
+                    aria-label="VFC durante el sueño en bloques de 15 minutos"
+                    style="min-height:180px"
+                  />
+                  <DataTable title="VFC nocturna (15 min)" spec={nightHrvSpec} categoryLabel="Hora" />
+                </div>
+              )}
+              <Collapsible summary="Cómo se calcula" class="mt-1">
+                <p class="max-w-prose text-xs text-muted-foreground">
+                  El nadir es el bloque de 15 min con la FC más baja durante la ventana de sueño. Que aparezca en la
+                  primera mitad o tercio medio suele indicar buena recuperación parasimpática; un nadir tardío puede
+                  deberse a cena pesada, alcohol, entreno tardío o estrés agudo. Orientativo.
+                </p>
+              </Collapsible>
+            </div>
+          </section>
+        )}
+
         <div class="grid gap-6 lg:grid-cols-2">
           {hrvView === '12m' ? (
             <ChartCard
@@ -775,19 +1052,34 @@ const TONE = {
               id="vfc"
               title="Variabilidad de la FC (VFC)"
               subtitle="Media de 7 días frente a tu rango normal (60 días). Por debajo suele indicar fatiga o enfermedad."
+              how={`Media móvil de 7 días de ln(VFC) frente a tu rango normal de 60 días (μ ± ${km(HRV_SD_FACTOR, 2)} DE). El CV de 7 días mide cuánto oscila de noche a noche: media estable con CV bajo indica buena asimilación (Plews/Altini).`}
               spec={hrvSpec}
               table={{
-                headers: ['Día', 'Noche', 'Media 7 d', 'Rango'],
+                headers: ['Día', 'Noche', 'Media 7 d', 'Rango', 'CV 7 d'],
                 rows: hrv.map((p) => [
                   shortDate(p.date),
                   int(p.daily),
                   int(p.avg7),
                   p.low !== undefined ? `${int(p.low)}–${int(p.high)}` : '—',
+                  p.cv7 !== undefined ? `${km(p.cv7)} %` : '—',
                 ]),
               }}
             >
               {has52(hrv52) && (
                 <FilterGroup slot="controls" size="sm" label="Periodo de la VFC" items={viewItems('vfc', hrvView)} />
+              )}
+              {hrvAdapt && lastHrv?.cv7 !== undefined && (
+                <p slot="lead" class="mt-2 text-xs">
+                  <span class="text-muted-foreground">
+                    Estabilidad 7 d (CV):{' '}
+                    <span class="font-medium text-foreground tabular-nums">{km(lastHrv.cv7)} %</span>
+                    {lastHrv.cvBase !== undefined && ` (habitual ${km(lastHrv.cvBase)} %)`} ·{' '}
+                  </span>
+                  <span class:list={['font-medium', hrvAdapt.state === 'warn' ? 'text-amber-300' : 'text-green-400']}>
+                    {hrvAdapt.label}
+                  </span>
+                  <span class="text-muted-foreground"> — {hrvAdapt.detail}</span>
+                </p>
               )}
             </ChartCard>
           )}
@@ -813,15 +1105,17 @@ const TONE = {
             <ChartCard
               id="fc-reposo"
               title="FC en reposo"
-              subtitle={`Frente a tu habitual (mediana de ${RHR_WINDOW} días). +${RHR_ALERT_BPM} ppm o más es una señal de alerta.`}
+              subtitle={`Frente a tu habitual (mediana de ${RHR_WINDOW} días) y umbral adaptativo (${RHR_MIN_ALERT_BPM}–${RHR_ALERT_BPM} ppm según tu variabilidad; hoy +${km(lastRhrThreshold)} ppm).`}
+              how="El umbral se calcula como 2 × desviación robusta (MAD) de los 60 días previos, acotado entre 3 y 5 ppm: detecta antes subidas relevantes cuando tu FC en reposo es muy estable."
               spec={rhrSpec}
               table={{
-                headers: ['Día', 'ppm', 'Habitual', 'Diferencia'],
+                headers: ['Día', 'ppm', 'Habitual', 'Diferencia', 'Umbral'],
                 rows: rhr.map((p) => [
                   shortDate(p.date),
                   int(p.value),
                   int(p.base),
                   p.delta !== undefined ? `${p.delta > 0 ? '+' : ''}${Math.round(p.delta)}` : '—',
+                  p.threshold !== undefined ? `±${km(p.threshold)}` : '—',
                 ]),
               }}
             >
@@ -900,30 +1194,162 @@ const TONE = {
         </div>
 
         <div class="grid gap-6 lg:grid-cols-2">
-          <ChartCard
-            title="Minutos de intensidad por semana"
-            subtitle={`Moderados + vigorosos ×2 frente a los 150 de la OMS · ${weeksMet} de ${fullWeeks.length} semanas cumplidas (la última, en curso)`}
-            how="Cada día se toma lo mayor entre los minutos que da Garmin y los de las zonas de FC de tus actividades (Z2–Z3 moderados, Z4–Z5 vigorosos), porque la API suele dar 0. Los vigorosos cuentan doble, como en la recomendación de la OMS. Orientativo."
-            spec={intensitySpec}
-            table={{
-              headers: ['Semana', 'Moderados', 'Vigorosos ×2', 'Total'],
-              rows: intensity.map((w) => [shortDate(w.week), int(w.moderate), int(w.vigorousX2), int(w.total)]),
-            }}
-          >
-            <RelatedLink href="/actividades" class="mt-2">
-              Tus sesiones, en Actividades
-            </RelatedLink>
-          </ChartCard>
-          <ChartCard
-            title="Pasos"
-            subtitle={`Media 7 días ${int(steps7)} · 30 días ${int(steps30)} · meta por edad ${int(target)} (el beneficio se estabiliza hacia ahí)`}
-            spec={stepsSpec}
-            table={{ headers: ['Día', 'Pasos'], rows: view.map((d) => [shortDate(d.date), int(d.steps)]) }}
-          />
+          {intensityView === '12m' ? (
+            <ChartCard
+              id="intensidad"
+              title="Minutos de intensidad por semana"
+              subtitle={`Últimos 12 meses frente a los 150 de la OMS · ${intensity52.slice(0, -1).filter((w) => w.total >= 150).length} de ${intensity52.length - 1} semanas cumplidas`}
+              how="Cada día se toma lo mayor entre los minutos que da Garmin y los de las zonas de FC de tus actividades (Z2–Z3 moderados, Z4–Z5 vigorosos). Los vigorosos cuentan doble, como en la recomendación de la OMS. Orientativo."
+              spec={intensity52Spec}
+              table={{
+                headers: ['Semana', 'Moderados', 'Vigorosos ×2', 'Total'],
+                rows: intensity52.map((w) => [weekLabel(w.week), int(w.moderate), int(w.vigorousX2), int(w.total)]),
+              }}
+            >
+              <FilterGroup
+                slot="controls"
+                size="sm"
+                label="Periodo de los minutos de intensidad"
+                items={viewItems('intensidad', intensityView, '12 sem')}
+              />
+              <RelatedLink href="/actividades" class="mt-2">
+                Tus sesiones, en Actividades
+              </RelatedLink>
+            </ChartCard>
+          ) : (
+            <ChartCard
+              id="intensidad"
+              title="Minutos de intensidad por semana"
+              subtitle={`Moderados + vigorosos ×2 frente a los 150 de la OMS · ${weeksMet} de ${fullWeeks.length} semanas cumplidas (la última, en curso)`}
+              how="Cada día se toma lo mayor entre los minutos que da Garmin y los de las zonas de FC de tus actividades (Z2–Z3 moderados, Z4–Z5 vigorosos), porque la API suele dar 0. Los vigorosos cuentan doble, como en la recomendación de la OMS. Orientativo."
+              spec={intensitySpec}
+              table={{
+                headers: ['Semana', 'Moderados', 'Vigorosos ×2', 'Total'],
+                rows: intensity.map((w) => [shortDate(w.week), int(w.moderate), int(w.vigorousX2), int(w.total)]),
+              }}
+            >
+              {hasInt52 && (
+                <FilterGroup
+                  slot="controls"
+                  size="sm"
+                  label="Periodo de los minutos de intensidad"
+                  items={viewItems('intensidad', intensityView, '12 sem')}
+                />
+              )}
+              <RelatedLink href="/actividades" class="mt-2">
+                Tus sesiones, en Actividades
+              </RelatedLink>
+            </ChartCard>
+          )}
+          {stepsView === '12m' ? (
+            <ChartCard
+              id="pasos"
+              title="Pasos"
+              subtitle={`Media diaria por semana en los últimos 12 meses frente a la meta por edad (${int(target)})${stepsChangeText(stepsChange)}`}
+              spec={weekSpec('Pasos/día', steps52, 'int', 1, 2000, { value: target, label: `Meta ${int(target)}` })}
+              table={{
+                headers: ['Semana', 'Media diaria', 'Días'],
+                rows: steps52.map((w) => [weekLabel(w.week), int(w.value), int(w.days)]),
+              }}
+            >
+              <FilterGroup
+                slot="controls"
+                size="sm"
+                label="Periodo de los pasos"
+                items={viewItems('pasos', stepsView)}
+              />
+            </ChartCard>
+          ) : (
+            <ChartCard
+              id="pasos"
+              title="Pasos"
+              subtitle={`Media 7 días ${int(steps7)} · 30 días ${int(steps30)} · meta por edad ${int(target)} (el beneficio se estabiliza hacia ahí)`}
+              spec={stepsSpec}
+              table={{ headers: ['Día', 'Pasos'], rows: view.map((d) => [shortDate(d.date), int(d.steps)]) }}
+            >
+              {has52(steps52) && (
+                <FilterGroup
+                  slot="controls"
+                  size="sm"
+                  label="Periodo de los pasos"
+                  items={viewItems('pasos', stepsView)}
+                />
+              )}
+            </ChartCard>
+          )}
+          {sedentarySummary && sedSpec && (
+            <section
+              id="sedentarismo"
+              class:list={[card, 'scroll-mt-4 p-5 lg:col-span-2 grid gap-6 lg:grid-cols-[18rem_1fr]']}
+              aria-labelledby="sedentarismo-titulo"
+            >
+              <div>
+                <h3 id="sedentarismo-titulo" class="type-card">
+                  Sedentarismo frente a actividad
+                </h3>
+                <p
+                  class:list={[
+                    'mt-1 text-sm font-medium',
+                    sedentarySummary.tone === 'warn' ? 'text-amber-300' : 'text-green-400',
+                  ]}
+                >
+                  {sedentarySummary.label}
+                </p>
+                <dl class="mt-3 grid grid-cols-2 gap-3 text-sm lg:grid-cols-1">
+                  <div>
+                    <dt class="type-label">Sedentario / día</dt>
+                    <dd class="type-value whitespace-nowrap">{km(sedentarySummary.avgSedentaryH)} h</dd>
+                  </div>
+                  <div>
+                    <dt class="type-label">Actividad moderada-vigorosa</dt>
+                    <dd class="type-value whitespace-nowrap">{int(sedentarySummary.avgMvpaMin)} min/día</dd>
+                    <dd class="text-xs text-muted-foreground">Referencia para compensar: {MVPA_OFFSET_MIN}–40 min</dd>
+                  </div>
+                  {avgFloors !== undefined && (
+                    <div>
+                      <dt class="type-label">Pisos subidos</dt>
+                      <dd class="type-value whitespace-nowrap">{km(avgFloors)} / día</dd>
+                    </div>
+                  )}
+                </dl>
+                <p class="mt-3 text-xs text-muted-foreground">{sedentarySummary.detail}</p>
+              </div>
+              <div class="min-w-0">
+                <p class="text-sm text-muted-foreground">
+                  Horas sedentarias en los últimos {sedentarySummary.days.length} días cerrados
+                </p>
+                <figure
+                  class="mt-2 w-full min-w-0"
+                  data-chart={JSON.stringify(sedSpec)}
+                  aria-label="Horas sedentarias por día"
+                  style="min-height:200px"
+                />
+                <DataTable
+                  title="Sedentarismo y actividad"
+                  table={{
+                    headers: ['Día', 'Sedentario', 'Activo', 'AFMV'],
+                    rows: sedentarySummary.days.map((d) => [
+                      shortDate(d.date),
+                      `${km(d.sedentaryH)} h`,
+                      `${km(d.activeH)} h`,
+                      `${int(d.mvpaMin)} min`,
+                    ]),
+                  }}
+                />
+                <Collapsible summary="Cómo se calcula" class="mt-1">
+                  <p class="max-w-prose text-xs text-muted-foreground">
+                    Basado en Ekelund et al. (BJSM 2020): ≥ 9,5 h/día sedentario aumenta el riesgo de mortalidad, pero
+                    acumular ~30–40 min/día de actividad moderada-vigorosa (aquí sin contar dobles los vigorosos) atenúa
+                    ese riesgo. Orientativo.
+                  </p>
+                </Collapsible>
+              </div>
+            </section>
+          )}
           {wTrend.length >= 2 && (
             <ChartCard
               title="Peso (kg)"
-              subtitle={`Media de 7 días, que amortigua la hidratación y la hora del pesaje${wChange !== undefined ? ` · ${wChange >= 0 ? '+' : '−'}${km(Math.abs(wChange))} kg en ${FETCH_DAYS} días` : ''}${bmiNow !== undefined ? ` · IMC ${km(bmiNow)} (${bmiCategory(bmiNow).toLowerCase()}${bmiSource}; orientativo, sobrestima la grasa si tienes mucho músculo)` : ' · Indica tu altura en el perfil para ver el IMC'}`}
+              subtitle={`Media de 7 días, que amortigua la hidratación y la hora del pesaje${wChange !== undefined && wSpanDays !== undefined ? ` · ${wChange >= 0 ? '+' : '−'}${km(Math.abs(wChange))} kg en ${wSpanDays} ${wSpanDays === 1 ? 'día' : 'días'}` : ''}${bmiNow !== undefined ? ` · IMC ${km(bmiNow)} (${bmiCategory(bmiNow).toLowerCase()}${bmiSource}; orientativo, sobrestima la grasa si tienes mucho músculo)` : ' · Indica tu altura en el perfil para ver el IMC'}${bodyCompParts.length ? ` · ${bodyCompParts.join(', ')}` : ''}`}
               spec={weightSpec}
               table={{
                 headers: ['Día', 'Pesaje', 'Media 7 d'],

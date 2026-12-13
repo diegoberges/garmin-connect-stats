@@ -121,9 +121,19 @@ export interface DayHealth {
   remS?: number;
   awakeS?: number;
   sleepScore?: number;
+  /** despertares durante el sueño */
+  awakeCount?: number;
+  /** FC media durante el sueño (ppm) */
+  sleepAvgHr?: number;
+  /** tiempo de siestas del día (s) */
+  napS?: number;
   hrvLastNight?: number;
   hrvWeeklyAvg?: number;
+  /** pico de VFC en bloques de 5 min durante la noche (ms) */
+  hrvPeak5m?: number;
   hrvStatus?: string;
+  /** pisos subidos */
+  floorsAscended?: number;
   /** minutos de intensidad del día (Garmin cuenta los vigorosos ×2 en su total) */
   intensityModerate?: number;
   intensityVigorous?: number;
@@ -136,6 +146,33 @@ export interface DayHealth {
   /** inicio y fin del sueño, epoch ms en hora local */
   sleepStartLocal?: number;
   sleepEndLocal?: number;
+  /** inicio y fin del sueño, epoch ms UTC */
+  sleepStartGmt?: number;
+  sleepEndGmt?: number;
+}
+
+export interface WeightEntry {
+  date: string;
+  kg: number;
+  bodyFatPct?: number;
+  muscleMassKg?: number;
+}
+
+export interface SedentaryDay {
+  date: string;
+  sedentaryS: number;
+  activeS: number;
+  highlyActiveS: number;
+  sleepingS?: number;
+}
+
+export interface NightRawData {
+  date: string;
+  sleepStartGmt?: number;
+  sleepEndGmt?: number;
+  offsetMs: number;
+  hrSamples: { tLocalMs: number; bpm: number }[];
+  hrvSamples: { tLocalMs: number; ms: number }[];
 }
 
 export interface HrZones {

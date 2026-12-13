@@ -1,10 +1,10 @@
 /**
  * Salud a largo plazo:
  *  - Regularidad del sueño (últimos 30 días): desviación típica de la hora de acostarse y de levantarse y
- *    jet lag social (diferencia del punto medio del sueño entre noches libres —las que acaban en sábado o
- *    domingo— y laborables). Umbrales orientativos: < 30 min regular, 30–60 algo irregular, > 60 irregular;
- *    jet lag social > 1 h se asocia a peor salud metabólica (Roenneberg). El Sleep Regularity Index necesita
- *    el sueño minuto a minuto, que no da la API.
+ *    jet lag social corregido por sueño (`SJLsc`, Jankowski 2017): si duermes más el fin de semana para
+ *    compensar, compara la hora de acostarse en vez del punto medio bruto. Umbrales orientativos: < 30 min
+ *    regular, 30–60 algo irregular, > 60 irregular; jet lag social > 1 h se asocia a peor salud metabólica.
+ *  - Calidad del sueño: eficiencia (tiempo dormido / tiempo en cama), WASO y despertares (sin deuda de sueño).
  *  - FC en reposo y VFC a 12 meses: medias semanales (la VFC, geométrica) y cambio entre el primer y el
  *    último trimestre.
  *  - IMC con el peso y la altura del perfil (Garmin no da la altura). En deportistas con mucha masa
@@ -39,8 +39,10 @@ export interface SleepRegularity {
   sdWake: number;
   meanBed: number;
   meanWake: number;
-  /** minutos; undefined si no hay noches libres y laborables suficientes */
+  /** minutos (magnitud de SJLsc); undefined si no hay noches libres y laborables suficientes */
   socialJetlag?: number;
+  /** minutos con signo (+ = más tarde el fin de semana, − = más pronto) */
+  socialJetlagSigned?: number;
   label: 'Regular' | 'Algo irregular' | 'Irregular';
 }
 
@@ -60,16 +62,27 @@ export function sleepNights(health: DayHealth[], today: string, days = 30): Slee
     });
 }
 
+function correctedSocialJetlag(free: SleepNight[], work: SleepNight[]): number | undefined {
+  if (free.length < 2 || work.length < 3) return undefined;
+  const dur = (n: SleepNight) => n.wake - n.bed;
+  const mid = (n: SleepNight) => (n.bed + n.wake) / 2;
+  const durFree = mean(free.map(dur));
+  const durWork = mean(work.map(dur));
+  if (Math.abs(durFree - durWork) < 1) return mean(free.map(mid)) - mean(work.map(mid));
+  if (durFree > durWork) return mean(free.map((n) => n.bed)) - mean(work.map((n) => n.bed));
+  return mean(free.map((n) => n.wake)) - mean(work.map((n) => n.wake));
+}
+
 export function sleepRegularity(health: DayHealth[], today: string): SleepRegularity | undefined {
   const nights = sleepNights(health, today);
   if (nights.length < MIN_NIGHTS) return undefined;
   const sdBed = sd(nights.map((n) => n.bed));
   const sdWake = sd(nights.map((n) => n.wake));
-  const mid = (n: SleepNight) => (n.bed + n.wake) / 2;
   // Noche libre: la que acaba en sábado o domingo (te levantas sin trabajar al día siguiente... o casi)
   const isFree = (n: SleepNight) => [0, 6].includes(new Date(`${n.date}T12:00:00Z`).getUTCDay());
-  const free = nights.filter(isFree).map(mid);
-  const work = nights.filter((n) => !isFree(n)).map(mid);
+  const free = nights.filter(isFree);
+  const work = nights.filter((n) => !isFree(n));
+  const socialJetlagSigned = correctedSocialJetlag(free, work);
   const worst = Math.max(sdBed, sdWake);
   let label: SleepRegularity['label'] = 'Irregular';
   if (worst < 30) label = 'Regular';
@@ -80,8 +93,49 @@ export function sleepRegularity(health: DayHealth[], today: string): SleepRegula
     sdWake,
     meanBed: mean(nights.map((n) => n.bed)),
     meanWake: mean(nights.map((n) => n.wake)),
-    socialJetlag: free.length >= 2 && work.length >= 3 ? Math.abs(mean(free) - mean(work)) : undefined,
+    socialJetlag: socialJetlagSigned === undefined ? undefined : Math.abs(socialJetlagSigned),
+    socialJetlagSigned,
     label,
+  };
+}
+
+export const SLEEP_LOW_EFFICIENCY_PCT = 85;
+
+/** Eficiencia del sueño de una noche (% de tiempo dormido sobre tiempo dormido + despierto). */
+export function sleepEfficiency(d: Pick<DayHealth, 'sleepS' | 'awakeS'>): number | undefined {
+  if (d.sleepS === undefined || d.sleepS <= 0 || d.awakeS === undefined || d.awakeS < 0) return undefined;
+  const total = d.sleepS + d.awakeS;
+  return total > 0 ? (d.sleepS / total) * 100 : undefined;
+}
+
+export interface SleepQualitySummary {
+  nights: number;
+  avgEfficiencyPct?: number;
+  lastEfficiencyPct?: number;
+  avgWasoS?: number;
+  avgAwakeCount?: number;
+  avgSleepHr?: number;
+  napDays: number;
+  totalNapS: number;
+}
+
+/** Resumen de calidad objetiva del sueño (eficiencia, fragmentación, FC nocturna y siestas). */
+export function sleepQuality(days: DayHealth[]): SleepQualitySummary {
+  const slept = days.filter((d) => d.sleepS !== undefined && d.sleepS > 0);
+  const effs = slept.map(sleepEfficiency).filter((x): x is number => x !== undefined);
+  const wasos = slept.map((d) => d.awakeS).filter((x): x is number => x !== undefined);
+  const counts = slept.map((d) => d.awakeCount).filter((x): x is number => x !== undefined);
+  const hrs = slept.map((d) => d.sleepAvgHr).filter((x): x is number => x !== undefined);
+  const naps = days.map((d) => d.napS).filter((x): x is number => x !== undefined && x > 0);
+  return {
+    nights: slept.length,
+    avgEfficiencyPct: effs.length ? mean(effs) : undefined,
+    lastEfficiencyPct: effs.at(-1),
+    avgWasoS: wasos.length ? mean(wasos) : undefined,
+    avgAwakeCount: counts.length ? mean(counts) : undefined,
+    avgSleepHr: hrs.length ? mean(hrs) : undefined,
+    napDays: naps.length,
+    totalNapS: naps.reduce((a, b) => a + b, 0),
   };
 }
 
