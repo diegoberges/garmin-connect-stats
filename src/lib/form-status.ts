@@ -73,6 +73,15 @@ export function fitnessWeekText(change7: number | undefined): string | undefined
   return 'estable esta semana';
 }
 
+/**
+ * «Muy descansado» dice «puedes estar perdiendo forma» solo si la forma física baja esta semana; si no, se
+ * contradecía con un «Forma física ↑ Mejor» en Rendimiento.
+ */
+export function zoneWithTrend<Z extends { zone: FormZone; text: string }>(z: Z, change7: number): Z {
+  if (z.zone !== 'transition' || change7 < 0) return z;
+  return { ...z, text: 'Llevas unos días con poca carga: estás fresco y tu forma física aún no baja.' };
+}
+
 export function rampText(r: number): string {
   if (r > RAMP_ALERT) return `Sube demasiado rápido (> ${RAMP_ALERT})`;
   if (r > RAMP_WATCH) return `Vigilar (> ${RAMP_WATCH})`;
@@ -104,7 +113,7 @@ export function formStatus(activities: Activity[], today: string, hr: HrParams):
   const base: Omit<FormStatus, 'warnings'> = {
     points,
     now,
-    zone: ready ? formZone(now.formPct!) : undefined,
+    zone: ready ? zoneWithTrend(formZone(now.formPct!), now.fitness - (weekAgo?.fitness ?? now.fitness)) : undefined,
     fitnessChange7: now && weekAgo ? now.fitness - weekAgo.fitness : undefined,
     fitnessChange42Pct: ready ? roundOrUndef(pctChange(now.fitness, before42)) : undefined,
     fitnessBefore42: before42,

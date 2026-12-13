@@ -347,18 +347,21 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     borde de la tarjeta va en ámbar, como la señal (verde junto a "Fuera de rango" se leía contradictorio).
     Una señal fuera va en ámbar con la etiqueta "Fuera de rango" en texto; la VFC por encima del rango, con un
     punto verde hueco ("no suma"). En la interfaz se dice siempre VFC (no HRV) y "Frescura" (no "Forma (TSB)").
-  - Si ninguna señal se sale pero algo de anoche baja la disposición (z < −1, casi siempre el sueño), el veredicto lo
-    nombra ("En tu rango, pero dormiste poco") y el borde va en ámbar: verde con "baja por sueño" se contradecía.
+  - Si ninguna señal se sale pero el sueño de anoche baja la disposición (z < −1), el veredicto lo nombra ("En tu
+    rango, pero dormiste poco") y el borde va en ámbar. Solo el sueño: la VFC y la FC en reposo ya tienen su señal con
+    su umbral (nombrarlas con la regla de la disposición daba "salvo FC en reposo" con esa señal "En rango").
   - Bajo "Hoy" se dice de qué noche son los datos ("Noche del mié 25 al jue 26 · te levantaste a las 06:33"); si la
     última noche con datos no es la de hoy, aviso en ámbar de que el reloj no ha sincronizado.
   - Las señales son la lectura principal (`.type-readout`, LED); la disposición va después, a tamaño de valor, con el
-    desglose plegado y un solo mensaje ("Como tu día normal; le resta sueño de anoche (6 h 24 min)").
+    desglose plegado y un solo mensaje: "Como tu día normal: sueño de anoche (6 h 24 min) resta, pero lo compensa el
+    resto" (fuera de 40–64, "…; le resta …"). La frescura del desglose y del aviso de sueño va en % (como en la tarjeta).
   - En móvil: veredicto, señales y, al final, la explicación; en escritorio, veredicto y explicación a la izquierda.
 - **Estado de forma · hoy** (`FormStatusCard`, `#forma`), justo debajo de Hoy: zona según la frescura, frescura,
   forma física y fatiga; los indicadores de carga plegados y, si alguno pide atención, dicho fuera. La forma física
   lleva la misma lectura a 6 semanas que "¿Estás mejorando?" y la de esta semana ("+153 % en 6 semanas; bajando esta
   semana (−2,4)", `fitnessChangeText` y `fitnessWeekText`), para que un ↑ en Rendimiento y un ↓ en Salud no se
-  contradigan; en móvil va en su línea bajo las tres cifras. "Cómo se calcula", al final (en móvil, las cifras primero).
+  contradigan; "Muy descansado" solo dice "puedes estar perdiendo forma" si la forma física baja esta semana
+  (`zoneWithTrend`); en móvil va en su línea bajo las tres cifras. "Cómo se calcula", al final (en móvil, las cifras primero).
   Si falla la salud diaria, Salud muestra el error ("No se ha podido cargar tu salud diaria") y debajo esta tarjeta. Sale de `formStatus` (`lib/form-status.ts`) con todo el historial (`getAllActivities`, memo de 6 h).
 - **Recuperación**, en este orden: horas de sueño y alertas de fatiga (30 días), regularidad del sueño, y VFC y FC
   en reposo con banda de rango normal. Estas dos llevan un selector "30 días | 12 meses" (`FilterGroup` en el hueco
@@ -436,12 +439,21 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas. Una sola predicción a la vista (la de tus
     marcas); la del VO2máx estimado va plegada en "Otra estimación".
   - El cambio de eficiencia de la tarjeta de ritmo usa el mismo código que "¿Estás mejorando?": peor en ámbar, no rojo.
+- **Carga semanal por tipo y Distribución de intensidad** van plegadas, con una línea visible (cambio de la semana
+  pasada frente a la media de 4 y % en baja intensidad); con subida brusca, la línea dice "Pide atención" y el
+  plegable se abre. Los dos filtros de Carga (periodo y actividades) van juntos a la derecha del título.
+- **Carrera**: sin carreras esta semana, una frase ("Sin carreras esta semana. La pasada a estas alturas: …") en vez
+  de cuatro cifras a cero. Si todas las marcas de 12 meses son también las históricas, la tabla de Mejores marcas
+  quita Histórica y Diferencia y lo dice en una línea ("Todas son récord").
+- **Glosario** al final de Rendimiento ("Siglas y términos de esta página", `GLOSSARY`).
 - **Progresión**:
   - Una sola tarjeta de VO2máx (`#vo2`): arriba el de Garmin con su cambio en el periodo y el percentil por sexo y
     edad (`Vo2Summary`, FRIEND 2015; el sexo se guarda en el perfil y la edad sale de la Edad física), y en la gráfica
     el de Garmin con su margen de ±5 % y el estimado por carrera (coste de Daniels del ritmo / %VO2máx de la FC según
     Swain), solo asfalto o cinta, 20–150 min, ≤ 15 m/km y FC entre el 65 y el 95 % de la máxima, con su media de 28
-    días. El estimado es el que usan "¿Estás mejorando?", el pronóstico y la forma de Competiciones.
+    días. El estimado es el que usan "¿Estás mejorando?", el pronóstico y la forma de Competiciones, así que es la
+    cifra grande de la tarjeta ("Estimado por carrera · tu cifra", con su percentil); el de Garmin va debajo como
+    referencia. La predicción dice por qué el VDOT de tus marcas sale más bajo que el estimado.
     Cada carrera va como punto suelto (`line: false`) y el eje se centra en Garmin, su margen, la media y el 80 % central
     de las carreras (`vo2AxisRange`): las muy alejadas quedan fuera de la escala, pero están en "Ver datos".
   - Pronóstico de 10K y media semana a semana: el VO2máx estimado de cada semana (media de 28 días) tomado como
@@ -501,7 +513,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     que por eso el mejor 10K puede ser más lento que en Mejores marcas (mejor tramo dentro de cualquier carrera).
   - Cada carrera frente a tu forma, en palabras (`formVerdict`): "↑ por encima", "≈ en línea" (±1 de VDOT) o
     "↓ por debajo de tu forma", con el VDOT de la marca frente al VO2máx estimado de las 4 semanas previas debajo
-    (no en trail ni ultra). El método va plegado en "Cómo se compara con tu forma".
+    (no en trail ni ultra). El método va plegado en "Cómo se compara con tu forma". Se descuenta la diferencia habitual
+    entre tus marcas y tu estimado (`calibrateRaces`, mediana con 3 carreras o más): el estimado por FC sale más alto
+    que lo que das en carrera y, sin calibrar, casi todas salían "por debajo" (con datos reales, 12 de 16).
   - En móvil, cada fila lleva nombre, tiempo y trofeo, y en una segunda línea la fecha, la distancia y la forma.
   - Con `GARMIN_FIXTURES=1`, las carreras de 9,5 km o más cuentan como competición (las capturas no traen ninguna).
 - `/calidad`: avisos de todo el historial (posibles duplicadas, errores de GPS y FC imposible; las carreras sin FC no
@@ -569,6 +583,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     último valor al final de la línea (VFC y FC en reposo). Se prueba ahí antes de extenderlo. Con `highlightLabels`
     la leyenda explica los dos tonos ("Anoche" / "Noches anteriores"; "Hoy" / "Días anteriores") y deja de alternar
     series (ya no casa una a una).
+  - La regularidad del sueño también resalta anoche ("Anoche" / "Noches anteriores").
+  - Las leyendas y tooltips de ApexCharts toman `--color-body` de Flowbite (con !important): en `global.css` va
+    fijado a `--muted-foreground` (su tema por defecto es el claro y quedaban a ~2,3:1).
   - Los puntos sueltos tenues (`faint` + `line: false`, p. ej. cada carrera del VO2máx) van mucho más claros que su
     media, para no confundirse con ella.
   - `line: false` en una serie: solo puntos, sin unirlos (medidas sueltas y ruidosas); se ven aunque el eje tenga más

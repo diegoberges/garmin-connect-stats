@@ -1,7 +1,9 @@
 ---
 /**
- * VO2máx de Garmin: último valor, cambio en el periodo (dentro o fuera del margen de ±5 % del reloj) y percentil
- * por sexo y edad (FRIEND 2015) en una escala P5–P95. Va en la tarjeta de VO2máx de Rendimiento.
+ * Cabecera de la tarjeta de VO2máx de Rendimiento. En grande, el estimado por carrera (el que usan «¿Estás
+ * mejorando?», el pronóstico y Competiciones); debajo, el de Garmin como referencia, con su cambio en el periodo
+ * (dentro o fuera del margen de ±5 % del reloj). Percentil por sexo y edad (FRIEND 2015) de la cifra grande, en una
+ * escala P5–P95. Sin estimado, la cifra grande es la de Garmin.
  */
 import type { Vo2Point } from '../lib/garmin/types';
 import { km, shortDate } from '../lib/format';
@@ -12,12 +14,16 @@ interface Props {
   points: Vo2Point[];
   sex?: 'male' | 'female';
   age?: number;
+  /** VO2máx estimado por carrera hoy (media de 28 días) y su cambio en 6 semanas */
+  estimated?: { value: number; change?: number };
 }
-const { points, sex, age } = Astro.props;
+const { points, sex, age, estimated } = Astro.props;
 const last = points.at(-1);
 const first = points[0];
 const change = last && first && points.length > 1 ? last.value - first.value : undefined;
-const pct = last && sex && age !== undefined ? vo2Percentile(last.value, age, sex) : undefined;
+/** La cifra principal: la estimada si la hay; si no, la de Garmin */
+const main = estimated?.value ?? last?.value;
+const pct = main !== undefined && sex && age !== undefined ? vo2Percentile(main, age, sex) : undefined;
 /** Posición (0–100 %) de un valor en la escala P5–P95 del grupo */
 const scalePos = (value: number) => {
   if (!pct) return 0;
@@ -31,6 +37,11 @@ function changeText(): string {
     return `Estable desde el ${shortDate(first.date)} (los cambios menores del 5 % están dentro del margen del reloj).`;
   return `${change > 0 ? '+' : '−'}${km(Math.abs(change))} desde el ${shortDate(first.date)}.`;
 }
+function estimatedChangeText(c: number | undefined): string {
+  if (c === undefined) return 'Media de 28 días de tus carreras.';
+  if (Math.abs(c) < 0.5) return 'Media de 28 días de tus carreras · estable en 6 semanas.';
+  return `Media de 28 días de tus carreras · ${c > 0 ? '+' : '−'}${km(Math.abs(c))} en 6 semanas.`;
+}
 function pctLabel(): string {
   if (!pct) return '';
   if (pct.bound === 'above') return 'Por encima del percentil 95';
@@ -39,15 +50,37 @@ function pctLabel(): string {
 }
 ---
 
-{last && (
+{main !== undefined && (
   <div class="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
     <div>
-      <p class="type-label">Garmin · a {shortDate(last.date)}</p>
-      <p class="mt-1 flex items-baseline gap-2">
-        <span class="type-kpi">{km(last.value)}</span>
-        <span class="text-sm text-muted-foreground">ml/kg/min</span>
-      </p>
-      {change !== undefined && <p class="text-sm text-muted-foreground">{changeText()}</p>}
+      {estimated ? (
+        <>
+          <p class="type-label">Estimado por carrera · tu cifra</p>
+          <p class="mt-1 flex items-baseline gap-2">
+            <span class="type-kpi">{km(estimated.value)}</span>
+            <span class="text-sm text-muted-foreground">ml/kg/min</span>
+          </p>
+          <p class="text-sm text-muted-foreground">{estimatedChangeText(estimated.change)}</p>
+          {last && (
+            <p class="mt-2 text-sm">
+              <span class="text-muted-foreground">Garmin, a {shortDate(last.date)}:</span>{' '}
+              <span class="font-semibold tabular-nums">{km(last.value)}</span>
+              {change !== undefined && <span class="block text-xs text-muted-foreground">{changeText()}</span>}
+            </p>
+          )}
+        </>
+      ) : (
+        last && (
+          <>
+            <p class="type-label">Garmin · a {shortDate(last.date)}</p>
+            <p class="mt-1 flex items-baseline gap-2">
+              <span class="type-kpi">{km(last.value)}</span>
+              <span class="text-sm text-muted-foreground">ml/kg/min</span>
+            </p>
+            {change !== undefined && <p class="text-sm text-muted-foreground">{changeText()}</p>}
+          </>
+        )
+      )}
       {/* Sin percentil, el motivo va bajo la cifra (no suelto en la otra columna) */}
       {!pct && (
         <p class="mt-1 text-xs text-muted-foreground">
@@ -79,12 +112,12 @@ function pctLabel(): string {
             ))}
           <span
             class="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-foreground shadow-sm"
-            style={`left:${scalePos(last.value)}%`}
+            style={`left:${scalePos(main)}%`}
           />
         </div>
         <p class="text-xs text-muted-foreground">
-          Referencia FRIEND (pruebas de esfuerzo en cinta, 2015). Orientativo: el VO2máx del reloj tiene un margen de ±5
-          %.
+          Referencia FRIEND (pruebas de esfuerzo en cinta, 2015), con {estimated ? 'tu cifra estimada' : 'la de Garmin'}
+          . Orientativo: ni el reloj ni la estimación por carrera son una prueba de laboratorio.
         </p>
       </div>
     )}

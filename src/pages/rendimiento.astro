@@ -49,6 +49,7 @@ import {
   estimateHrParams,
   pmc,
   todayModel,
+  weeklyChange,
   weeklyLoad,
   type HrParams,
 } from '../lib/load';
@@ -289,6 +290,20 @@ const period = shownWeeks.reduce((a, w) => ({ low: a.low + w.low, mid: a.mid + w
   high: 0,
 });
 const periodLow = pctOf(period, 'low');
+// Resumen visible de lo plegado (carga semanal y distribución); con subida brusca, el plegable se abre
+const weekChange = weeklyChange(allWeeks);
+const weekSpike = weekChange?.pct !== undefined && weekChange.pct >= WEEKLY_SPIKE_PCT;
+function weekChangeText(): string | undefined {
+  if (weekChange?.pct === undefined) return undefined;
+  const p = Math.round(weekChange.pct);
+  return `la semana pasada, ${p >= 0 ? '+' : '−'}${Math.abs(p)}\u00a0% de carga frente a la media de 4 semanas`;
+}
+const loadSummary = [
+  weekChangeText(),
+  periodLow === null ? undefined : `${periodLow}\u00a0% del tiempo en baja intensidad (referencia: ~80\u00a0%)`,
+]
+  .filter(Boolean)
+  .join(' · ');
 
 // ---------- Carrera ----------
 const isRun = (a: Activity) => /run/.test(a.typeKey);
@@ -344,7 +359,26 @@ const recordRows = BEST_EFFORT_DISTANCES.filter((d) => periodByDist.has(d) || al
   best: allTime.get(distance),
 }));
 /** "4 nov 2024": las marcas históricas pueden ser de otros años */
+/** Glosario del final de la página: cada sigla, en una frase */
+const GLOSSARY: [string, string][] = [
+  ['VO2máx', 'Oxígeno máximo que puedes usar (ml/kg/min). El estimado sale de tus carreras; el de Garmin, del reloj.'],
+  ['VDOT', 'El VO2máx «efectivo» que da una marca según las tablas de Jack Daniels; sirve para predecir tiempos.'],
+  ['TRIMP', 'Carga de una sesión según su duración y lo alta que va la FC (Banister).'],
+  ['Forma física', 'Tu carga media de 42 días: sube despacio con la constancia.'],
+  ['Fatiga', 'Tu carga media de 7 días: sube y baja rápido.'],
+  ['Frescura', 'Forma física menos fatiga, en % de la forma física (TSB).'],
+  ['A:C', 'Ratio agudo:crónico, fatiga entre forma física: por encima de 1,5, la carga sube demasiado rápido.'],
+  ['EF', 'Factor de eficiencia: metros por minuto divididos por la FC media.'],
+  ['GAP', 'Ritmo ajustado por pendiente: el que llevarías en llano con el mismo esfuerzo (Minetti).'],
+  ['Desacoplamiento', 'Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad de una tirada larga.'],
+  ['Eddington', 'El mayor número E de días en que has corrido al menos E km.'],
+];
 const yearDate = (d: string) => `${shortDate(d)} ${d.slice(0, 4)}`;
+/** Todas las marcas de 12 meses son también las históricas: las columnas Histórica y Diferencia solo repetirían */
+const allRecords =
+  history !== undefined &&
+  recordRows.length > 0 &&
+  recordRows.every(({ period, best }) => period && best && period.timeS <= best.timeS);
 
 // ---------- Eficiencia y progreso (fase 3) ----------
 // Factor de eficiencia en carreras comparables (rodajes suaves de asfalto/cinta)
@@ -808,6 +842,13 @@ const sectionTitle = 'type-section';
                 <p class="text-sm text-muted-foreground">
                   VDOT de Daniels <span class="font-semibold text-foreground">{km(vdotBase.v)}</span>, calculado con tu
                   mejor {DIST_LABEL[vdotBase.r.distance]} de los últimos 12 meses ({duration(vdotBase.r.timeS)}).
+                  {vo2Now !== undefined && vdotBase.v < vo2Now - 1 && (
+                    <>
+                      {' '}
+                      Sale por debajo de tu VO2máx estimado ({km(vo2Now)}): mide lo que has corrido de verdad, y tu
+                      mejor tramo rara vez es a tope; el estimado mide tu capacidad aeróbica.
+                    </>
+                  )}
                 </p>
                 <table class="mt-3 w-full text-sm">
                   <caption class="sr-only">Predicción de carrera: tiempo y ritmo por distancia</caption>
@@ -873,7 +914,7 @@ const sectionTitle = 'type-section';
           <ChartCard
             id="vo2"
             title="VO2máx"
-            subtitle="El de Garmin con su margen y el estimado por carrera (ritmo y FC), el que usa «¿Estás mejorando?»: fíjate en su media. Las carreras muy alejadas quedan fuera de la escala (en «Ver datos»)."
+            subtitle="Tu cifra es el estimado por carrera (ritmo y FC), el que usan «¿Estás mejorando?», el pronóstico y Competiciones; el de Garmin, con su margen, es la referencia. Las carreras muy alejadas quedan fuera de la escala (en «Ver datos»)."
             how="Garmin: el valor del reloj, con un margen de ±5 %. Estimado: coste de oxígeno del ritmo (Daniels) dividido por la fracción de VO2máx que corresponde a la FC (Swain), solo en carreras de asfalto o cinta de 20 a 150 min, con poco desnivel y FC entre el 65 y el 95 % de la máxima; es ruidoso, por eso se mira su media de 28 días. Es el marcador de salud con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad."
             spec={vo2Spec}
             table={{
@@ -886,7 +927,13 @@ const sectionTitle = 'type-section';
               ]),
             }}
           >
-            <Vo2Summary slot="lead" points={garminByDate} sex={Astro.locals.settings.sex} age={age} />
+            <Vo2Summary
+              slot="lead"
+              points={garminByDate}
+              sex={Astro.locals.settings.sex}
+              age={age}
+              estimated={vo2Now === undefined ? undefined : { value: vo2Now, change: vo2Change }}
+            />
             {hasPredTrend && (
               <Collapsible summary="Pronóstico semana a semana con esta estimación" class="mt-1">
                 <p class="text-xs text-muted-foreground">
@@ -1088,21 +1135,24 @@ const sectionTitle = 'type-section';
           <h2 id="carga" class={sectionTitle}>
             Carga de entrenamiento
           </h2>
-          <a
-            href="#periodo"
-            class="text-xs text-muted-foreground underline decoration-foreground/20 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:py-2.5"
-            data-no-loading
-          >
-            Periodo: {periodLabel} · cambiar
-          </a>
-          <RangeSelector
-            options={LOAD_SCOPES.map((o) => ({ value: o.scope, label: o.label }))}
-            current={scope}
-            param="carga"
-            label="Actividades que cuentan como carga"
-            anchor="seccion-carga"
-            size="sm"
-          />
+          {/* Los dos filtros juntos a la derecha: el periodo (enlace al selector) y qué actividades cuentan */}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <a
+              href="#periodo"
+              class="text-xs text-muted-foreground underline decoration-foreground/20 underline-offset-4 hover:text-foreground hover:decoration-foreground pointer-coarse:py-2.5"
+              data-no-loading
+            >
+              Periodo: {periodLabel} · cambiar
+            </a>
+            <RangeSelector
+              options={LOAD_SCOPES.map((o) => ({ value: o.scope, label: o.label }))}
+              current={scope}
+              param="carga"
+              label="Actividades que cuentan como carga"
+              anchor="seccion-carga"
+              size="sm"
+            />
+          </div>
         </div>
         <section class:list={[card, 'min-w-0 p-4']}>
           <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -1171,26 +1221,34 @@ const sectionTitle = 'type-section';
           )}
         </section>
 
-        <div class="grid gap-6 lg:grid-cols-2">
-          <ChartCard
-            title="Carga semanal por tipo"
-            subtitle={`Avisa si una semana sube más de un ${WEEKLY_SPIKE_PCT} % sobre la media de las 4 anteriores`}
-            spec={loadSpec}
-            table={{
-              headers: ['Semana', 'Carga', 'Días de fuerza'],
-              rows: shownWeeks.map((w) => [shortDate(w.week), int(w.total), int(w.strengthDays)]),
-            }}
-          />
-          <ChartCard
-            title="Distribución de intensidad"
-            subtitle={`${periodLow !== null ? `${periodLow} % del tiempo en baja intensidad en el periodo · ` : ''}los fondistas de élite hacen ~80 % suave`}
-            spec={intensitySpec}
-            table={{
-              headers: ['Semana', 'Baja', 'Moderada', 'Alta'],
-              rows: shownWeeks.map((w) => [shortDate(w.week), duration(w.low), duration(w.mid), duration(w.high)]),
-            }}
-          />
-        </div>
+        {loadSummary && (
+          <p class:list={['max-w-[80ch] text-sm', weekSpike ? 'font-medium text-amber-300' : 'text-muted-foreground']}>
+            {weekSpike ? 'Pide atención: ' : ''}
+            {loadSummary.charAt(0).toUpperCase() + loadSummary.slice(1)}.
+          </p>
+        )}
+        <Collapsible summary="Carga semanal por tipo y distribución de intensidad" open={weekSpike}>
+          <div class="grid gap-6 lg:grid-cols-2">
+            <ChartCard
+              title="Carga semanal por tipo"
+              subtitle={`Avisa si una semana sube más de un ${WEEKLY_SPIKE_PCT}\u00a0% sobre la media de las 4 anteriores`}
+              spec={loadSpec}
+              table={{
+                headers: ['Semana', 'Carga', 'Días de fuerza'],
+                rows: shownWeeks.map((w) => [shortDate(w.week), int(w.total), int(w.strengthDays)]),
+              }}
+            />
+            <ChartCard
+              title="Distribución de intensidad"
+              subtitle={`${periodLow !== null ? `${periodLow} % del tiempo en baja intensidad en el periodo · ` : ''}los fondistas de élite hacen ~80 % suave`}
+              spec={intensitySpec}
+              table={{
+                headers: ['Semana', 'Baja', 'Moderada', 'Alta'],
+                rows: shownWeeks.map((w) => [shortDate(w.week), duration(w.low), duration(w.mid), duration(w.high)]),
+              }}
+            />
+          </div>
+        </Collapsible>
       </section>
 
       {/* ---------- Carrera ---------- */}
@@ -1214,18 +1272,31 @@ const sectionTitle = 'type-section';
               <p class="text-xs text-muted-foreground">
                 Desde el {shortDate(thisWeek)}; entre paréntesis, la semana pasada a estas alturas
               </p>
-              <dl class="mt-2 grid grid-cols-2 gap-4">
-                {weekFigures.map((f) => (
-                  <div>
-                    <dt class="type-label">{f.label}</dt>
-                    <dd class="type-value whitespace-nowrap">
-                      {f.value}
-                      {f.unit && <span class="text-sm font-normal text-muted-foreground"> {f.unit}</span>}
-                    </dd>
-                    <dd class="text-xs text-muted-foreground tabular-nums">({f.before})</dd>
-                  </div>
-                ))}
-              </dl>
+              {cur.runs === 0 ? (
+                <p class="mt-2 text-sm">
+                  Sin carreras esta semana.{' '}
+                  <span class="text-muted-foreground">
+                    La pasada a estas alturas:{' '}
+                    {prev.runs
+                      ? `${km(prev.km)} km en ${int(prev.runs)} ${prev.runs === 1 ? 'sesión' : 'sesiones'}`
+                      : 'tampoco'}
+                    .
+                  </span>
+                </p>
+              ) : (
+                <dl class="mt-2 grid grid-cols-2 gap-4">
+                  {weekFigures.map((f) => (
+                    <div>
+                      <dt class="type-label">{f.label}</dt>
+                      <dd class="type-value whitespace-nowrap">
+                        {f.value}
+                        {f.unit && <span class="text-sm font-normal text-muted-foreground"> {f.unit}</span>}
+                      </dd>
+                      <dd class="text-xs text-muted-foreground tabular-nums">({f.before})</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
             </div>
             <div class="border-t border-border pt-4">
               <h3 class="type-card">Periodo · {WEEK_OPTIONS.find((o) => o.value === weeks)!.label}</h3>
@@ -1260,6 +1331,11 @@ const sectionTitle = 'type-section';
             {yearAgo.slice(0, 4)}) frente a tu mejor marca
             {firstRun ? ` desde ${yearDate(firstRun)}` : ' histórica'}.
           </p>
+          {allRecords && (
+            <p class="mt-1 text-sm font-medium text-green-400">
+              Todas son récord: tus mejores marcas en cada distancia son de los últimos 12 meses.
+            </p>
+          )}
           <RelatedLink href="/competiciones" class="mt-1">
             Tus competiciones y su tiempo oficial, en Competiciones
           </RelatedLink>
@@ -1278,12 +1354,16 @@ const sectionTitle = 'type-section';
                       <span class="sm:hidden">12 meses</span>
                       <span class="hidden sm:inline">Últimos 12 meses</span>
                     </th>
-                    <th scope="col" class="py-1 pr-3 text-right font-medium">
-                      Histórica
-                    </th>
-                    <th scope="col" class="py-1 text-right font-medium">
-                      Diferencia
-                    </th>
+                    {!allRecords && (
+                      <th scope="col" class="py-1 pr-3 text-right font-medium">
+                        Histórica
+                      </th>
+                    )}
+                    {!allRecords && (
+                      <th scope="col" class="py-1 text-right font-medium">
+                        Diferencia
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody class="tabular-nums">
@@ -1310,45 +1390,49 @@ const sectionTitle = 'type-section';
                           <span class="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td class="py-2 pr-3 text-right whitespace-nowrap">
-                        {/* Si la de 12 meses es la histórica, no se repite: «la misma» y el chip Récord */}
-                        {best && period && period.timeS <= best.timeS ? (
-                          <span class="text-xs text-muted-foreground">La misma</span>
-                        ) : best ? (
-                          <>
-                            <span class="font-semibold">{duration(best.timeS)}</span>
-                            <span class="block text-xs text-muted-foreground">
-                              {pace(best.timeS / (distance / 1000))} /km
-                              <span class="hidden sm:inline"> · </span>
-                              <a
-                                href={`/actividades/${best.activityId}`}
-                                class="block text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground pointer-coarse:py-2 sm:inline"
-                                title={best.activityName}
-                              >
-                                {yearDate(best.date)}
-                              </a>
-                            </span>
-                          </>
-                        ) : (
-                          <span class="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td class="py-2 text-right whitespace-nowrap">
-                        {period && best ? (
-                          period.timeS <= best.timeS ? (
-                            <span class="chip chip-ok">Récord</span>
-                          ) : (
-                            <>
-                              <span class="font-medium">+{duration(period.timeS - best.timeS)}</span>
-                              <span class="block text-xs text-muted-foreground">
-                                +{km(((period.timeS - best.timeS) / best.timeS) * 100)} %
-                              </span>
-                            </>
-                          )
-                        ) : (
-                          <span class="text-muted-foreground">—</span>
-                        )}
-                      </td>
+                      {!allRecords && (
+                        <>
+                          <td class="py-2 pr-3 text-right whitespace-nowrap">
+                            {/* Si la de 12 meses es la histórica, no se repite: «la misma» y el chip Récord */}
+                            {best && period && period.timeS <= best.timeS ? (
+                              <span class="text-xs text-muted-foreground">La misma</span>
+                            ) : best ? (
+                              <>
+                                <span class="font-semibold">{duration(best.timeS)}</span>
+                                <span class="block text-xs text-muted-foreground">
+                                  {pace(best.timeS / (distance / 1000))} /km
+                                  <span class="hidden sm:inline"> · </span>
+                                  <a
+                                    href={`/actividades/${best.activityId}`}
+                                    class="block text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground pointer-coarse:py-2 sm:inline"
+                                    title={best.activityName}
+                                  >
+                                    {yearDate(best.date)}
+                                  </a>
+                                </span>
+                              </>
+                            ) : (
+                              <span class="text-muted-foreground">—</span>
+                            )}
+                          </td>
+                          <td class="py-2 text-right whitespace-nowrap">
+                            {period && best ? (
+                              period.timeS <= best.timeS ? (
+                                <span class="chip chip-ok">Récord</span>
+                              ) : (
+                                <>
+                                  <span class="font-medium">+{duration(period.timeS - best.timeS)}</span>
+                                  <span class="block text-xs text-muted-foreground">
+                                    +{km(((period.timeS - best.timeS) / best.timeS) * 100)} %
+                                  </span>
+                                </>
+                              )
+                            ) : (
+                              <span class="text-muted-foreground">—</span>
+                            )}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -1364,6 +1448,18 @@ const sectionTitle = 'type-section';
           )}
         </section>
       </section>
+
+      {/* ---------- Glosario: las siglas de la página, en un solo sitio ---------- */}
+      <Collapsible summary="Siglas y términos de esta página" class="max-w-[80ch]">
+        <dl class="grid gap-x-4 gap-y-2 text-xs sm:grid-cols-[8rem_1fr]">
+          {GLOSSARY.map(([term, text]) => (
+            <>
+              <dt class="font-medium text-foreground">{term}</dt>
+              <dd class="text-muted-foreground">{text}</dd>
+            </>
+          ))}
+        </dl>
+      </Collapsible>
     </div>
   )}
 </Base>
