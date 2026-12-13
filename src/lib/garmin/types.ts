@@ -42,8 +42,10 @@ export interface Activity {
   movingS: number;
   /** Tiempo total, con las pausas (el que cuenta en una competición, como en Strava). */
   elapsedS?: number;
-  /** segundos por km (sobre tiempo en movimiento) */
+  /** ritmo (s/km) sobre tiempo en movimiento */
   paceSPerKm?: number;
+  /** velocidad ajustada por pendiente de Garmin (m/s), si el reloj la calcula */
+  avgGapSpeedMs?: number;
   avgHr?: number;
   maxHr?: number;
   elevationGainM?: number;
@@ -61,9 +63,11 @@ export interface Activity {
   bestEfforts: Partial<Record<BestEffortDistance, number>>;
   /** Garmin marcó la actividad como récord personal (no dice cuál) */
   isPr: boolean;
-  /** Punto de salida (para encontrar actividades en la misma ruta) */
+  /** Punto de salida y llegada (para encontrar actividades en la misma ruta) */
   startLat?: number;
   startLon?: number;
+  endLat?: number;
+  endLon?: number;
 }
 
 export const BEST_EFFORT_DISTANCES = [1000, 1609, 5000, 10000, 21098, 42195] as const;
@@ -139,6 +143,18 @@ export interface HrZones {
   floors: number[];
   maxHr?: number;
   restingHr?: number;
+  /** método de cálculo de zonas en Garmin (HR_MAX, HR_RESERVE, LACTATE_THRESHOLD…) */
+  trainingMethod?: string;
+  /** FC de umbral de lactato usada por Garmin, si está configurada */
+  lthr?: number;
+}
+
+export interface HrReference {
+  restingHr: number;
+  maxHr: number;
+  floors?: number[];
+  trainingMethod?: string;
+  lthr?: number;
 }
 
 export interface Vo2Point {

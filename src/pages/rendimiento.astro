@@ -29,6 +29,7 @@ import {
   isRace,
   type Activity,
   type ActivityTrack,
+  type HrReference,
   type Vo2Point,
 } from '../lib/garmin';
 import { predictionTrend, vo2At, vo2AxisRange, vo2Trend } from '../lib/progression';
@@ -93,7 +94,7 @@ let everything: Activity[] | undefined;
 let garminVo2: Vo2Point[] = [];
 /** Edad (de la Edad física de Garmin), para el percentil del VO2máx */
 let age: number | undefined;
-let hrRef: { restingHr: number; maxHr: number } | undefined;
+let hrRef: HrReference | undefined;
 let longTracks: { run: Activity; track?: ActivityTrack }[] = [];
 let error: unknown;
 if (client) {
@@ -166,7 +167,7 @@ const acwrSpec: ChartSpec = {
     },
   ],
   format: 'dec2',
-  reference: { value: 1.5, label: 'Riesgo > 1,5' },
+  reference: { value: 1.5, label: 'Pico > 1,5' },
   height: 220,
 };
 const hasAcwr = acwrPoints.some((x) => x !== undefined);
@@ -265,7 +266,13 @@ const loadSpec: ChartSpec = {
   format: 'int',
 };
 
-// Distribución de intensidad (modelo de 3 zonas a partir de las 5 de FC: Z1–Z2 baja, Z3 moderada, Z4–Z5 alta)
+// Distribución de intensidad (solo carrera cuando hay zonas para no inflar con caminatas/fuerza)
+const isRun = (a: Activity) => /run/.test(a.typeKey);
+const runs = all.filter(isRun);
+const runWeeks = weeklyLoad(runs, weeks + 5, today, hr);
+const shownRunWeeks = runWeeks.slice(-weeks);
+const hasRunZones = shownRunWeeks.some((w) => w.low + w.mid + w.high > 0);
+const shownIntensityWeeks = hasRunZones ? shownRunWeeks : shownWeeks;
 const pctOf = (w: { low: number; mid: number; high: number }, k: 'low' | 'mid' | 'high') => {
   const t = w.low + w.mid + w.high;
   return t > 0 ? Math.round((w[k] / t) * 100) : null;
@@ -275,21 +282,34 @@ const intensitySpec: ChartSpec = {
   stacked: true,
   categories: weekCats,
   series: [
-    { name: 'Baja (Z1–Z2)', data: shownWeeks.map((w) => pctOf(w, 'low')), color: 1 },
-    { name: 'Moderada (Z3)', data: shownWeeks.map((w) => pctOf(w, 'mid')), color: 4 },
-    { name: 'Alta (Z4–Z5)', data: shownWeeks.map((w) => pctOf(w, 'high')), color: 2 },
+    { name: 'Baja (Z1–Z2)', data: shownIntensityWeeks.map((w) => pctOf(w, 'low')), color: 1 },
+    { name: 'Moderada (Z3)', data: shownIntensityWeeks.map((w) => pctOf(w, 'mid')), color: 4 },
+    { name: 'Alta (Z4–Z5)', data: shownIntensityWeeks.map((w) => pctOf(w, 'high')), color: 2 },
   ],
   format: 'pct',
   yMin: 0,
   yMax: 100,
   reference: { value: 80, label: '80 % suave' },
 };
-const period = shownWeeks.reduce((a, w) => ({ low: a.low + w.low, mid: a.mid + w.mid, high: a.high + w.high }), {
-  low: 0,
-  mid: 0,
-  high: 0,
-});
+const period = shownIntensityWeeks.reduce(
+  (a, w) => ({ low: a.low + w.low, mid: a.mid + w.mid, high: a.high + w.high }),
+  { low: 0, mid: 0, high: 0 },
+);
 const periodLow = pctOf(period, 'low');
+function intensityMethodNote(): string {
+  const parts: string[] = [];
+  if (hasRunZones) parts.push('Solo carrera');
+  if (hrRef?.trainingMethod === 'HR_MAX') {
+    parts.push(
+      'zonas por % FC máx. (Z2 suele cortar por debajo del umbral aeróbico y parte de los rodajes suaves cae en Z3)',
+    );
+  } else if (hrRef?.trainingMethod === 'HR_RESERVE') {
+    parts.push('zonas por reserva de FC');
+  } else if (hrRef?.trainingMethod === 'LACTATE_THRESHOLD') {
+    parts.push(hrRef.lthr ? `zonas por umbral de lactato (${int(hrRef.lthr)} ppm)` : 'zonas por umbral de lactato');
+  }
+  return parts.length ? ` · ${parts.join(', ')}` : '';
+}
 // Resumen visible de lo plegado (carga semanal y distribución); con subida brusca, el plegable se abre
 const weekChange = weeklyChange(allWeeks);
 const weekSpike = weekChange?.pct !== undefined && weekChange.pct >= WEEKLY_SPIKE_PCT;
@@ -306,8 +326,6 @@ const loadSummary = [
   .join(' · ');
 
 // ---------- Carrera ----------
-const isRun = (a: Activity) => /run/.test(a.typeKey);
-const runs = all.filter(isRun);
 const runsInPeriod = runs.filter((r) => r.date >= from);
 const elapsed = Math.round((Date.parse(today) - Date.parse(thisWeek)) / 86_400_000);
 const cur = totals(runsBetween(runs, thisWeek, today));
@@ -363,11 +381,14 @@ const recordRows = BEST_EFFORT_DISTANCES.filter((d) => periodByDist.has(d) || al
 const GLOSSARY: [string, string][] = [
   ['VO2máx', 'Oxígeno máximo que puedes usar (ml/kg/min). El estimado sale de tus carreras; el de Garmin, del reloj.'],
   ['VDOT', 'El VO2máx «efectivo» que da una marca según las tablas de Jack Daniels; sirve para predecir tiempos.'],
-  ['TRIMP', 'Carga de una sesión según su duración y lo alta que va la FC (Banister).'],
+  ['TRIMP', 'Carga de una sesión según su duración y la FC (Banister, integrada por zonas cuando están disponibles).'],
   ['Forma física', 'Tu carga media de 42 días: sube despacio con la constancia.'],
   ['Fatiga', 'Tu carga media de 7 días: sube y baja rápido.'],
   ['Frescura', 'Forma física menos fatiga, en % de la forma física (TSB).'],
-  ['A:C', 'Ratio agudo:crónico, fatiga entre forma física: por encima de 1,5, la carga sube demasiado rápido.'],
+  [
+    'A:C',
+    'Ratio agudo:crónico, fatiga entre forma física: detector de picos de carga (> 1,5, pico alto; orientativo).',
+  ],
   ['EF', 'Factor de eficiencia: metros por minuto divididos por la FC media.'],
   ['GAP', 'Ritmo ajustado por pendiente: el que llevarías en llano con el mismo esfuerzo (Minetti).'],
   ['Desacoplamiento', 'Cuánto cae la eficiencia de la 1.ª a la 2.ª mitad de una tirada larga.'],
@@ -381,20 +402,30 @@ const allRecords =
   recordRows.every(({ period, best }) => period && best && period.timeS <= best.timeS);
 
 // ---------- Eficiencia y progreso (fase 3) ----------
-// Factor de eficiencia en carreras comparables (rodajes suaves de asfalto/cinta)
-const ef = efTrend(runs);
-const efShown = ef.filter((p) => p.date >= from);
+// Factor de eficiencia en carreras comparables (rodajes suaves de asfalto/cinta), calculado sobre el historial
+// para que ni `refHr` ni "¿Estás mejorando?" dependan del selector de periodo.
+const runsById = new Map([...(history ?? []), ...runs].map((r) => [r.id, r]));
+const allRuns = [...runsById.values()];
+const efAll = efTrend(allRuns);
+const efShown = efAll.filter((p) => p.date >= from);
+const efIds = new Set(efAll.map((p) => p.id));
 const refHr = (() => {
-  const hrs = runs
-    .filter((r) => ef.some((p) => p.id === r.id))
+  const recentHrs = allRuns
+    .filter((r) => r.date >= yearAgo && efIds.has(r.id))
     .map((r) => r.avgHr!)
     .sort((a, b) => a - b);
+  const hrs = recentHrs.length
+    ? recentHrs
+    : allRuns
+        .filter((r) => efIds.has(r.id))
+        .map((r) => r.avgHr!)
+        .sort((a, b) => a - b);
   return hrs.length ? Math.round(hrs[Math.floor(hrs.length / 2)] / 5) * 5 : undefined; // mediana redondeada a 5
 })();
-const efMean = (pts: typeof ef) => (pts.length ? pts.reduce((s, p) => s + p.ef, 0) / pts.length : undefined);
+const efMean = (pts: typeof efAll) => (pts.length ? pts.reduce((s, p) => s + p.ef, 0) / pts.length : undefined);
 const sixWeeksAgo = addDays(today, -42);
-const efRecent = efMean(ef.filter((p) => p.date > sixWeeksAgo));
-const efPrevious = efMean(ef.filter((p) => p.date <= sixWeeksAgo && p.date > addDays(sixWeeksAgo, -42)));
+const efRecent = efMean(efAll.filter((p) => p.date > sixWeeksAgo));
+const efPrevious = efMean(efAll.filter((p) => p.date <= sixWeeksAgo && p.date > addDays(sixWeeksAgo, -42)));
 // Redondeado a una décima, como se muestra: así "+1,0 %" nunca sale como "estable"
 const efChange = efRecent && efPrevious ? Math.round(((efRecent - efPrevious) / efPrevious) * 1000) / 10 : undefined;
 /** Mismo código que «¿Estás mejorando?»: estable en gris, mejor en verde y peor en ámbar (no rojo: no es una alerta) */
@@ -439,15 +470,14 @@ const decouplings = longTracks
   .filter((x): x is { run: Activity; d: NonNullable<ActivityTrack['decoupling']> } => Boolean(x.d));
 
 // VO2máx: el de Garmin (con su margen de ±5 %) y el estimado por sesión con el ritmo y la FC, en el periodo
-const runsById = new Map([...(history ?? []), ...runs].map((r) => [r.id, r]));
-const vo2TrendAll = vo2Trend([...runsById.values()], hr.maxHr);
+const vo2TrendAll = vo2Trend(allRuns, hr.maxHr, hr.restingHr);
 const vo2Est = vo2TrendAll.filter((p) => p.date >= from);
 const garminByDate = garminVo2.toSorted((a, b) => a.date.localeCompare(b.date));
 const garminAt = (d: string) => garminByDate.findLast((g) => g.date <= d)?.value;
 /** Días con dato de Garmin o con una carrera estimada, en orden */
 const vo2Dates = [...new Set([...garminByDate.map((g) => g.date), ...vo2Est.map((p) => p.date)])].sort();
 const round1 = (v: number | undefined) => (v === undefined ? null : Math.round(v * 10) / 10);
-const vo2Mean = vo2Dates.map((d) => round1(vo2At(vo2Est, d)));
+const vo2Mean = vo2Dates.map((d) => round1(vo2At(vo2TrendAll, d, { maxAgeDays: 28 })));
 const vo2Axis = vo2AxisRange(
   [...garminByDate.flatMap((g) => [g.value * 0.95, g.value * 1.05]), ...vo2Mean.filter((v): v is number => v !== null)],
   vo2Est.map((p) => p.value),
@@ -588,8 +618,14 @@ interface ProgressItem {
   value: string;
   change: string;
   dir?: ProgressDir;
+  context?: string;
   href: string;
 }
+const DIR_TEXT: Record<ProgressDir, { arrow: string; word: string; cls: string }> = {
+  better: { arrow: '↑', word: 'Mejor', cls: 'text-green-400' },
+  same: { arrow: '→', word: 'Estable', cls: 'text-muted-foreground' },
+  worse: { arrow: '↓', word: 'Peor', cls: 'text-amber-300' },
+};
 const progressItems: ProgressItem[] = [];
 if (refHr && efRecent) {
   const dir = trendDir(efChange, PROGRESS_THRESHOLDS.efficiencyPct);
@@ -618,27 +654,24 @@ if (yearRecords.total) {
     label: 'Marcas de los últimos 12 meses',
     value: `${yearRecords.count} de ${yearRecords.total}`,
     change: yearRecords.count ? 'igualan o mejoran tu histórico' : 'ninguna supera aún tu histórico',
-    dir: yearRecords.count ? 'better' : 'same',
+    context: 'Contexto',
     href: '#marcas',
   });
 }
 if (nowP?.formPct !== undefined) {
+  const fitnessDir = trendDir(fitnessTrend, PROGRESS_THRESHOLDS.fitnessPct);
+  const fitnessArrow = fitnessDir ? `${DIR_TEXT[fitnessDir].arrow} ` : '';
   progressItems.push({
     label: 'Forma física (carga)',
     value: int(nowP.fitness),
     change: fitnessWeek
       ? `${fitnessChangeText(fitnessTrend, fitnessBefore)}; ${fitnessWeek}`
       : fitnessChangeText(fitnessTrend, fitnessBefore),
-    dir: trendDir(fitnessTrend, PROGRESS_THRESHOLDS.fitnessPct),
+    context: `${fitnessArrow}Contexto · carga`,
     href: '#carga',
   });
 }
 const progress = progressVerdict(progressItems.map((i) => i.dir));
-const DIR_TEXT: Record<ProgressDir, { arrow: string; word: string; cls: string }> = {
-  better: { arrow: '↑', word: 'Mejor', cls: 'text-green-400' },
-  same: { arrow: '→', word: 'Estable', cls: 'text-muted-foreground' },
-  worse: { arrow: '↓', word: 'Peor', cls: 'text-amber-300' },
-};
 
 const sectionTitle = 'type-section';
 ---
@@ -689,8 +722,8 @@ const sectionTitle = 'type-section';
           </h2>
           <p class="type-title mt-2">{progress.title}</p>
           <p class="mt-1 max-w-[80ch] text-sm text-muted-foreground">
-            Cuatro señales frente a hace 6 semanas (las marcas, frente a tu histórico). Orientativo: cada una tiene su
-            detalle más abajo.
+            Dos señales de rendimiento frente a hace 6 semanas (eficiencia y VO2máx estimado), junto a tus marcas del
+            año y tu carga de entrenamiento como contexto. Orientativo: cada una tiene su detalle más abajo.
           </p>
           <ul class="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
             {progressItems.map((item) => (
@@ -702,6 +735,9 @@ const sectionTitle = 'type-section';
                     <span class:list={['block text-sm font-medium', DIR_TEXT[item.dir].cls]}>
                       {DIR_TEXT[item.dir].arrow} {DIR_TEXT[item.dir].word}
                     </span>
+                  )}
+                  {!item.dir && item.context && (
+                    <span class="block text-sm font-medium text-muted-foreground">{item.context}</span>
                   )}
                   <span class="block text-xs text-muted-foreground underline decoration-foreground/20 underline-offset-4 group-hover:decoration-foreground">
                     {item.change}
@@ -915,7 +951,7 @@ const sectionTitle = 'type-section';
             id="vo2"
             title="VO2máx"
             subtitle="Tu cifra es el estimado por carrera (ritmo y FC), el que usan «¿Estás mejorando?», el pronóstico y Competiciones; el de Garmin, con su margen, es la referencia. Las carreras muy alejadas quedan fuera de la escala (en «Ver datos»)."
-            how="Garmin: el valor del reloj, con un margen de ±5 %. Estimado: coste de oxígeno del ritmo (Daniels) dividido por la fracción de VO2máx que corresponde a la FC (Swain), solo en carreras de asfalto o cinta de 20 a 150 min, con poco desnivel y FC entre el 65 y el 95 % de la máxima; es ruidoso, por eso se mira su media de 28 días. Es el marcador de salud con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad."
+            how="Garmin: el valor del reloj, con un margen de ±5 %. Estimado: coste de oxígeno del ritmo (Daniels, con GAP si el reloj lo aporta) convertido según tu reserva de FC (Swain & Leutholtz), solo en rodajes continuos de asfalto o cinta de 20 a 150 min, sin sesiones anaeróbicas/series, con poco desnivel y FC en el 55–92 % de la reserva; es ruidoso, por eso se mira su media de 28 días. Es el marcador de salud con más evidencia: cada +3,5 ml/kg/min se asocia a un ~13 % menos de mortalidad."
             spec={vo2Spec}
             table={{
               headers: ['Día', 'Garmin', 'Carrera', 'Media 28 d'],
@@ -923,7 +959,7 @@ const sectionTitle = 'type-section';
                 shortDate(d),
                 km(garminAt(d)),
                 km(vo2Est.findLast((p) => p.date === d)?.value),
-                km(vo2At(vo2Est, d)),
+                km(vo2At(vo2TrendAll, d, { maxAgeDays: 28 })),
               ]),
             }}
           >
@@ -1158,7 +1194,7 @@ const sectionTitle = 'type-section';
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h3 class="type-card">Forma física, fatiga y frescura</h3>
             <p class="text-xs text-muted-foreground">
-              TRIMP de Banister por sesión · FC reposo {hr.restingHr}, máx. {hr.maxHr}
+              TRIMP de Banister (por zonas de FC cuando están disponibles) · FC reposo {hr.restingHr}, máx. {hr.maxHr}
               {hrRef ? ' (zonas de Garmin)' : ' (estimadas)'}
             </p>
           </div>
@@ -1208,7 +1244,8 @@ const sectionTitle = 'type-section';
           {hasAcwr && (
             <Collapsible summary="Ratio agudo:crónico en el tiempo" class="mt-1">
               <p class="text-xs text-muted-foreground">
-                Fatiga (7 d) / forma física (42 d). {acwrLegend}. Orientativo.
+                Detector de picos de carga (fatiga 7 d / forma física 42 d). {acwrLegend}. Orientativo; no predice
+                lesiones.
               </p>
               <figure
                 class="mt-2 w-full min-w-0"
@@ -1240,11 +1277,16 @@ const sectionTitle = 'type-section';
             />
             <ChartCard
               title="Distribución de intensidad"
-              subtitle={`${periodLow !== null ? `${periodLow} % del tiempo en baja intensidad en el periodo · ` : ''}los fondistas de élite hacen ~80 % suave`}
+              subtitle={`${periodLow !== null ? `${periodLow} % del tiempo en baja intensidad en el periodo · ` : ''}los fondistas de élite hacen ~80 % suave${intensityMethodNote()}`}
               spec={intensitySpec}
               table={{
                 headers: ['Semana', 'Baja', 'Moderada', 'Alta'],
-                rows: shownWeeks.map((w) => [shortDate(w.week), duration(w.low), duration(w.mid), duration(w.high)]),
+                rows: shownIntensityWeeks.map((w) => [
+                  shortDate(w.week),
+                  duration(w.low),
+                  duration(w.mid),
+                  duration(w.high),
+                ]),
               }}
             />
           </div>

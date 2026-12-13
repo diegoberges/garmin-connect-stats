@@ -165,7 +165,6 @@ const readyDate =
 const ready = readiness(all, readyDate, tsb, settingsTarget ? settingsTarget * 3600 : undefined);
 // Lo que tira hacia abajo de la disposición: se dice fuera del desglose plegado
 const lowParts = ready?.parts.filter((x) => x.z < -1) ?? [];
-const freshPctAt = form?.points.find((p) => p.date === readyDate)?.formPct;
 /** Qué resta a la disposición. Si aun así queda en tu día normal, se dice que lo compensa el resto (si no, «le resta»
  * junto a un 50 se leía contradictorio). */
 function lowPartsText(): string {
@@ -204,10 +203,10 @@ const PART_VALUE: Record<string, (v: number) => string> = {
   hrv: (x) => `${Math.round(x)} ms`,
   rhr: (x) => `${Math.round(x)} ppm`,
   sleep: (x) => hoursMinutes(x),
-  // La frescura, en % de la forma física, como en la tarjeta de estado de forma (el cálculo usa la absoluta)
+  // La frescura ya llega en % de la forma física
   tsb: (x) => {
-    const pct = freshPctAt ?? x;
-    return `${pct > 0 ? '+' : ''}${Math.round(pct)}${freshPctAt === undefined ? '' : ' %'}`;
+    const n = Math.round(x);
+    return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)} %`;
   },
 };
 const zText = (z: number) => `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1).replace('.', ',')} DE`;
@@ -603,13 +602,14 @@ const TONE = {
                     ))}
                   </ul>
                   <p class="mt-2 text-xs text-muted-foreground">
-                    Cada componente se mide en desviaciones estándar (DE) frente a tu media de 60 días; 50 es tu día
-                    normal. Pesos: VFC {READINESS_WEIGHTS.hrv * 100} %, FC en reposo {READINESS_WEIGHTS.rhr * 100} %,
-                    sueño {READINESS_WEIGHTS.sleep * 100} % (frente a tu objetivo) y frescura{' '}
+                    VFC y FC en reposo se miden en desviaciones estándar (DE) frente a tu media de 60 días (con tope de
+                    +1 DE en VFC alta); el sueño frente a tu objetivo (suelo de 45 min en la DE); y la frescura (%) por
+                    zonas sin premiar parones largos. 50 es tu día normal. Pesos: VFC {READINESS_WEIGHTS.hrv * 100} %,
+                    FC en reposo {READINESS_WEIGHTS.rhr * 100} %, sueño {READINESS_WEIGHTS.sleep * 100} % y frescura{' '}
                     {READINESS_WEIGHTS.tsb * 100} %
                     {ready.missing.length ? '; los que faltan se reparten entre el resto' : ''}. Aquí la VFC es la de
                     anoche (en la lista de arriba, la media de 7 días) y la frescura es la del estado de forma, aquí
-                    debajo (forma física menos fatiga). Orientativa: no es un modelo validado.
+                    debajo. Orientativa: no es un modelo validado.
                   </p>
                 </Collapsible>
                 {form?.now && (

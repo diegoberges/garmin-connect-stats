@@ -3,6 +3,7 @@ import {
   acwr,
   acwrZone,
   banisterTrimp,
+  banisterTrimpByZones,
   bestEfforts,
   dailyLoad,
   estimateHrParams,
@@ -48,9 +49,17 @@ describe('carga por sesión (TRIMP de Banister)', () => {
     expect(banisterTrimp(30, 40, HR)).toBe(0);
     expect(banisterTrimp(30, 150, { restingHr: 60, maxHr: 60 })).toBe(0);
   });
-  it('usa la FC media y el tiempo en movimiento; sin FC no suma', () => {
+  it('usa la FC media si no hay límites de zona; con límites integra por zonas (captura intervalos)', () => {
     expect(sessionLoad(act('2026-11-02', { avgHr: 150, movingS: 3600 }), HR)).toBeCloseTo(109.47, 1);
     expect(sessionLoad(act('2026-11-02', { avgHr: undefined, trainingLoad: 80 }), HR)).toBe(0);
+
+    const hrZoned: HrParams = { ...HR, floors: [110, 130, 150, 165, 180] };
+    // Misma FC media (148 ppm), pero mitad en Z2 y mitad en Z5 (intervalos): por zonas suma más carga
+    const intervals = act('2026-11-02', { avgHr: 148, movingS: 3600, hrZonesS: [0, 1800, 0, 0, 1800] });
+    expect(banisterTrimpByZones(intervals, hrZoned)).toBeGreaterThan(banisterTrimp(60, 148, HR));
+    // Caminata sin cobertura suficiente en zonas (< 50 %) cae al respaldo por FC media
+    const walk = act('2026-11-02', { typeKey: 'walking', avgHr: 110, movingS: 3600, hrZonesS: [0, 0, 0, 0, 0] });
+    expect(sessionLoad(walk, hrZoned)).toBeCloseTo(banisterTrimp(60, 110, HR), 5);
   });
   it('sin FC de referencia de Garmin, estima con la máxima registrada', () => {
     expect(estimateHrParams([{ maxHr: 181 }, { maxHr: 188 }, {}])).toEqual({ restingHr: 60, maxHr: 188 });
@@ -138,6 +147,12 @@ describe('rampa, monotonía y strain', () => {
     expect(m.strain).toBeCloseTo(400 * 1.155, 0);
     expect(monotonyStrain(Array(7).fill({ load: 50 }))).toBeUndefined();
     expect(monotonyStrain(Array(6).fill({ load: 50 }))).toBeUndefined();
+    // Si hoy aún tiene carga 0 y hay 8+ días, evalúa los 7 cerrados hasta ayer
+    const withEmptyToday = [...week, { load: 0 }];
+    expect(monotonyStrain(withEmptyToday)!.monotony).toBeCloseTo(m.monotony, 5);
+    // Si hoy ya tiene carga > 0, incluye hoy en los últimos 7 días (descarta el día 8 atrás)
+    const withLoadToday = [{ load: 999 }, ...week.slice(1), { load: 100 }];
+    expect(monotonyStrain(withLoadToday)!.total).toBe(400);
   });
 });
 
@@ -160,7 +175,7 @@ describe('ratio agudo:crónico', () => {
     expect(acwrZone(0.72).zone).toBe('low');
     expect(acwrZone(0.8).zone).toBe('optimal');
     expect(acwrZone(1.4).zone).toBe('elevated');
-    expect(acwrZone(1.6).zone).toBe('risk');
+    expect(acwrZone(1.6)).toEqual({ zone: 'risk', max: Infinity, label: 'Pico alto' });
     expect(acwr({ fitness: 0.2, fatigue: 3 })).toBeUndefined();
   });
 });

@@ -4,7 +4,8 @@
  *    marcas de los 180 días anteriores a la actividad: así las zonas quedan "versionadas por fecha" y un
  *    cambio de forma no reescribe el histórico. % del VO2máx (Daniels): fácil < 74, maratón 74–84,
  *    umbral 84–88, intervalos 88–100, repeticiones > 100.
- *  - Actividades en la misma ruta: mismo grupo de deporte, salida a menos de 250 m y distancia ±5 %.
+ *  - Actividades en la misma ruta: mismo grupo de deporte, salida y llegada a menos de 250 m,
+ *    distancia ±5 % y desnivel comparable.
  */
 import { addDays } from './dates';
 import type { Activity } from './garmin/types';
@@ -58,6 +59,18 @@ export function haversineM(lat1: number, lon1: number, lat2: number, lon2: numbe
 
 const ROUTE_START_M = 250;
 const ROUTE_DISTANCE = 0.05;
+const ROUTE_ELEV_PCT = 0.25;
+const ROUTE_ELEV_MIN_M = 25;
+
+function sameElevation(a: Activity, b: Activity): boolean {
+  if (a.elevationGainM === undefined || b.elevationGainM === undefined) return true;
+  return Math.abs(a.elevationGainM - b.elevationGainM) <= Math.max(ROUTE_ELEV_MIN_M, b.elevationGainM * ROUTE_ELEV_PCT);
+}
+
+function sameEnd(a: Activity, b: Activity): boolean {
+  if (a.endLat === undefined || a.endLon === undefined || b.endLat === undefined || b.endLon === undefined) return true;
+  return haversineM(b.endLat, b.endLon, a.endLat, a.endLon) <= ROUTE_START_M;
+}
 
 /** Actividades en la misma ruta que `target` (incluida), de la más antigua a la más reciente. */
 export function sameRoute(target: Activity, activities: Activity[]): Activity[] {
@@ -71,7 +84,9 @@ export function sameRoute(target: Activity, activities: Activity[]): Activity[] 
         a.startLon !== undefined &&
         sportGroup(a.typeKey) === group &&
         Math.abs(a.distanceKm - target.distanceKm) / target.distanceKm <= ROUTE_DISTANCE &&
-        haversineM(startLat, startLon, a.startLat, a.startLon) <= ROUTE_START_M,
+        haversineM(startLat, startLon, a.startLat, a.startLon) <= ROUTE_START_M &&
+        sameEnd(a, target) &&
+        sameElevation(a, target),
     )
     .sort((a, b) => a.startLocal.localeCompare(b.startLocal));
 }

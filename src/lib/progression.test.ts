@@ -37,22 +37,34 @@ describe('VO2máx estimado por sesión', () => {
     expect(vo2AtSpeed(200)).toBeCloseTo(36.01, 1);
   });
 
-  it('coste del ritmo / fracción de VO2máx de la FC (Swain)', () => {
-    // 10 km en 50 min = 200 m/min → 36,0; 150/192 = 78,1 % FCmáx → (0,781 − 0,37)/0,64 = 64,3 % VO2máx
+  it('coste del ritmo / fracción de VO2máx: Swain %FCmáx sin reposo y Swain & Leutholtz %HRR con reposo', () => {
+    // Sin restingHr → Swain 1994: 10 km en 50 min = 200 m/min → 36,0; 150/192 = 78,1 % → 64,3 % VO2máx
     expect(vo2FromRun(run('2026-11-01'), 192)).toBeCloseTo(36.01 / ((150 / 192 - 0.37) / 0.64), 1);
+    // Con restingHr=45 → %HRR = (150 − 45)/(192 − 45) = 0,7143 → 3,5 + (36,01 − 3,5)/0,7143 ≈ 49,0
+    expect(vo2FromRun(run('2026-11-01'), 192, 45)).toBeCloseTo(3.5 + (36.01 - 3.5) / ((150 - 45) / (192 - 45)), 1);
+    // Usa avgGapSpeedMs cuando está presente (4 m/s = 240 m/min → ~45,1 ml/kg/min)
+    expect(vo2FromRun(run('2026-11-01', { avgGapSpeedMs: 4 }), 192, 45)).toBeCloseTo(
+      3.5 + (vo2AtSpeed(240) - 3.5) / ((150 - 45) / (192 - 45)),
+      1,
+    );
   });
 
-  it('descarta FC fuera del 65–95 % de la máxima', () => {
+  it('descarta FC fuera de rango útil (65–95 % máx o 55–92 % HRR)', () => {
     expect(vo2FromRun(run('2026-11-01', { avgHr: 110 }), 192)).toBeUndefined();
     expect(vo2FromRun(run('2026-11-01', { avgHr: 188 }), 192)).toBeUndefined();
+    expect(vo2FromRun(run('2026-11-01', { avgHr: 120 }), 192, 45)).toBeUndefined(); // HRR 51 %
+    expect(vo2FromRun(run('2026-11-01', { avgHr: 185 }), 192, 45)).toBeUndefined(); // HRR 95 %
   });
 
-  it('solo carreras de asfalto o cinta, de 20 a 150 min y poco desnivel', () => {
+  it('solo carreras continuas de asfalto o cinta, de 20 a 150 min y poco desnivel', () => {
     expect(isVo2Candidate(run('2026-11-01'))).toBe(true);
     expect(isVo2Candidate(run('2026-11-01', { typeKey: 'trail_running' }))).toBe(false);
     expect(isVo2Candidate(run('2026-11-01', { movingS: 900 }))).toBe(false);
     expect(isVo2Candidate(run('2026-11-01', { elevationGainM: 300 }))).toBe(false);
     expect(isVo2Candidate(run('2026-11-01', { avgHr: undefined }))).toBe(false);
+    expect(isVo2Candidate(run('2026-11-01', { anaerobicTE: 2.5 }))).toBe(false);
+    expect(isVo2Candidate(run('2026-11-01', { trainingEffectLabel: 'ANAEROBIC_CAPACITY' }))).toBe(false);
+    expect(isVo2Candidate(run('2026-11-01', { trainingEffectLabel: 'SPEED' }))).toBe(false);
   });
 
   it('media móvil de 28 días y valor en una fecha', () => {
@@ -95,13 +107,14 @@ describe('competiciones', () => {
     expect(raceTime({ durationS: 3000 })).toBe(3000);
   });
 
-  it('VDOT de la carrera frente a la forma estimada de ese momento', () => {
-    const trend = vo2Trend([run('2026-10-01'), run('2026-10-10')], 192);
+  it('VDOT de la carrera frente a la forma estimada estrictamente previa (sin incluir el mismo día ni >28 d)', () => {
+    const trend = vo2Trend([run('2026-10-01'), run('2026-10-10'), run('2026-10-12', { movingS: 2000 })], 192);
     const race = run('2026-10-12', { distanceKm: 10, elapsedS: 2643 });
     const a = analyzeRace(race, trend);
     expect(a.raceVdot).toBeCloseTo(vdot(10000, 2643), 5);
-    expect(a.shape).toBeCloseTo(trend[1].avg28!, 5);
+    expect(a.shape).toBeCloseTo(trend[1].avg28!, 5); // ignora el punto del mismo 2026-10-12
     expect(a.diff).toBeCloseTo(a.raceVdot! - a.shape!, 5);
+    expect(analyzeRace(run('2026-12-01', { distanceKm: 10, elapsedS: 2643 }), trend).shape).toBeUndefined();
     expect(analyzeRace(run('2026-10-12', { typeKey: 'cycling' }), trend).raceVdot).toBeUndefined();
     expect(analyzeRace(run('2026-10-12', { typeKey: 'trail_running' }), trend).raceVdot).toBeUndefined();
   });

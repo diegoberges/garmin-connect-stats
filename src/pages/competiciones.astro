@@ -12,7 +12,8 @@ import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import TrophyTip from '../components/TrophyTip.astro';
-import { clientFor, getAllActivities, getHrReference, getRaces, type Activity } from '../lib/garmin';
+import type { Activity, HrReference } from '../lib/garmin';
+import { clientFor, getAllActivities, getHrReference, getRaces } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
 import { bestRaceIds, CATEGORY_SLUG, categoryProgress, raceCategory, raceTime, type RaceCategory } from '../lib/races';
 import { analyzeRace, calibrateRaces, formVerdict, vo2Trend } from '../lib/progression';
@@ -26,7 +27,7 @@ const today = isoDate();
 
 let races: Activity[] | undefined;
 let everything: Activity[] | undefined;
-let hrRef: { restingHr: number; maxHr: number } | undefined;
+let hrRef: HrReference | undefined;
 let error: unknown;
 if (client) {
   try {
@@ -41,12 +42,13 @@ if (client) {
   }
 }
 
-// Forma de cada carrera: VO2máx estimado con las carreras de entreno
-const maxHr = (hrRef ?? estimateHrParams(everything ?? [])).maxHr;
+// Forma de cada carrera: VO2máx estimado con las carreras continuas de entreno
+const hr = hrRef ?? estimateHrParams(everything ?? []);
 const trend = everything
   ? vo2Trend(
       everything.filter((a) => /run/.test(a.typeKey)),
-      maxHr,
+      hr.maxHr,
+      hr.restingHr,
     )
   : [];
 // Frente a tu forma, descontando la diferencia habitual entre tus marcas y tu estimado (si no, casi todas salían
@@ -307,8 +309,8 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
           {[...analysis.values()].some((a) => a.diff !== undefined) && (
             <Collapsible summary="Cómo se compara con tu forma" class="mt-1">
               <p class="max-w-prose text-xs text-muted-foreground">
-                El VDOT de Daniels que da tu marca frente al esperado: tu VO2máx estimado de las 4 semanas previas a la
-                carrera
+                El VDOT de Daniels que da tu marca frente al esperado: tu VO2máx estimado de las 4 semanas estrictamente
+                anteriores a la carrera
                 {formGap !== 0
                   ? `, ${formGap < 0 ? 'menos' : 'más'} ${km(Math.abs(formGap))}, la diferencia habitual entre tus carreras y tu estimado (mediana; el estimado por FC suele salir más alto que lo que das en carrera)`
                   : ''}

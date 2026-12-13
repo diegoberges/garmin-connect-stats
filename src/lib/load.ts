@@ -23,6 +23,8 @@ export const TODAY_WINDOW_DAYS = 365;
 export interface HrParams {
   restingHr: number;
   maxHr: number;
+  /** Límites inferiores de Z1..Z5 en ppm para integrar la carga por zonas cuando están disponibles. */
+  floors?: number[];
   /** Sin indicar se usan los coeficientes masculinos (los del informe). */
   sex?: 'male' | 'female';
 }
@@ -48,9 +50,40 @@ export function banisterTrimp(minutes: number, avgHr: number, p: HrParams): numb
   return minutes * hrr * a * Math.exp(b * hrr);
 }
 
-/** Carga de una sesión: TRIMP de Banister con la FC media; sin FC, 0. */
-export const sessionLoad = (act: Activity, p: HrParams) =>
-  act.avgHr ? banisterTrimp(act.movingS / 60, act.avgHr, p) : 0;
+function validZoneFloors(p: HrParams): number[] | undefined {
+  const f = p.floors;
+  if (f?.length !== 5) return undefined;
+  if (f[0] <= p.restingHr || f[4] >= p.maxHr) return undefined;
+  return f.every((v, i) => i === 0 || f[i - 1] < v) ? f : undefined;
+}
+
+/**
+ * TRIMP de Banister integrado por zonas de FC cuando hay 5 límites válidos y las zonas cubren al menos la
+ * mitad del tiempo en movimiento (evita infravalorar sesiones de series por la convexidad exponencial).
+ * Sin zonas válidas o suficientes, usa la FC media de la sesión.
+ */
+export function banisterTrimpByZones(act: Pick<Activity, 'movingS' | 'avgHr' | 'hrZonesS'>, p: HrParams): number {
+  const floors = validZoneFloors(p);
+  if (floors && act.movingS > 0 && act.hrZonesS.length === 5) {
+    const zoneSumS = act.hrZonesS.reduce((a, s) => a + Math.max(0, s), 0);
+    if (zoneSumS >= act.movingS * 0.5) {
+      let total = 0;
+      for (let k = 0; k < 5; k++) {
+        const s = Math.max(0, act.hrZonesS[k]);
+        if (!s) continue;
+        const hi = k < 4 ? floors[k + 1] : p.maxHr;
+        total += banisterTrimp(s / 60, (floors[k] + hi) / 2, p);
+      }
+      const belowS = Math.max(0, act.movingS - zoneSumS);
+      if (belowS > 0) total += banisterTrimp(belowS / 60, (p.restingHr + floors[0]) / 2, p);
+      return total;
+    }
+  }
+  return act.avgHr ? banisterTrimp(act.movingS / 60, act.avgHr, p) : 0;
+}
+
+/** Carga de una sesión: TRIMP de Banister (por zonas si están disponibles, o con la FC media); sin FC, 0. */
+export const sessionLoad = (act: Activity, p: HrParams) => banisterTrimpByZones(act, p);
 
 /** Carga total por día en [from, to] (días sin actividad = 0). */
 export function dailyLoad(
@@ -118,23 +151,23 @@ export const FORM_ZONES: { zone: FormZone; min: number; label: string; text: str
 export const formZone = (pct: number) => FORM_ZONES.find((z) => pct >= z.min)!;
 
 /**
- * Ratio agudo:crónico (ACWR) = fatiga (7 d) / forma física (42 d). Bandas orientativas (Gabbett):
- * < 0,8 carga baja, 0,8–1,3 óptima, 1,3–1,5 elevada, > 1,5 riesgo de lesión.
+ * Ratio agudo:crónico (ACWR) = fatiga (7 d) / forma física (42 d). Bandas orientativas como detector de
+ * picos de carga: < 0,8 carga baja, 0,8–1,3 óptima, 1,3–1,5 elevada, ≥ 1,5 pico alto.
  */
 export type AcwrZone = 'low' | 'optimal' | 'elevated' | 'risk';
 export const ACWR_ZONES: { zone: AcwrZone; max: number; label: string }[] = [
   { zone: 'low', max: 0.8, label: 'Carga baja' },
   { zone: 'optimal', max: 1.3, label: 'Óptima' },
   { zone: 'elevated', max: 1.5, label: 'Elevada' },
-  { zone: 'risk', max: Infinity, label: 'Riesgo' },
+  { zone: 'risk', max: Infinity, label: 'Pico alto' },
 ];
 /** ACWR de un punto (undefined mientras la forma física sea casi nula). */
 export const acwr = (p: Pick<PmcPoint, 'fitness' | 'fatigue'>) => (p.fitness >= 1 ? p.fatigue / p.fitness : undefined);
 export const acwrZone = (ratio: number) => ACWR_ZONES.find((z) => ratio < z.max)!;
 
-/** Rampa: cuánto ha subido la forma física (CTL) en 7 días. Orientativo: > 5 vigilar, > 8 demasiado rápido. */
-export const RAMP_WATCH = 5;
-export const RAMP_ALERT = 8;
+/** Rampa: subida de forma física (CTL) en 7 días en escala TRIMP (~1,7× TSS: equivale a +5/+8 TSS/sem). */
+export const RAMP_WATCH = 8;
+export const RAMP_ALERT = 13;
 export function rampRate(points: PmcPoint[]): number | undefined {
   const now = points.at(-1);
   const weekAgo = points.at(-8);
@@ -142,15 +175,16 @@ export function rampRate(points: PmcPoint[]): number | undefined {
 }
 
 /**
- * Monotonía y strain de Foster con la carga de los últimos 7 días:
- * monotonía = media / DE (cuanto más alta, menos variedad entre días duros y suaves; > 2 suele indicar
- * poca variedad) y strain = carga semanal × monotonía. Sin variación (DE = 0) no se puede calcular.
+ * Monotonía y strain de Foster con la carga de 7 días: si hoy aún no tiene carga (día en curso), toma los
+ * 7 días cerrados hasta ayer para no bajar artificialmente la monotonía por la mañana. Sin variación (DE = 0)
+ * no se puede calcular.
  */
 export const MONOTONY_HIGH = 2;
 export function monotonyStrain(
   days: { load: number }[],
 ): { monotony: number; strain: number; total: number } | undefined {
-  const week = days.slice(-7).map((d) => d.load);
+  const slice = days.length >= 8 && days.at(-1)!.load === 0 ? days.slice(-8, -1) : days.slice(-7);
+  const week = slice.map((d) => d.load);
   if (week.length < 7) return undefined;
   const total = week.reduce((a, b) => a + b, 0);
   const avg = total / 7;

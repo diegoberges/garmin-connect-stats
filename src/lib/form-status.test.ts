@@ -43,7 +43,7 @@ describe('estado de forma de hoy', () => {
     expect(s.zone).toBeDefined();
     expect(s.fitnessChange7).toBeDefined();
     expect(s.now!.date).toBe(today);
-    expect(freshnessByDate(s.points).get(today)).toBeCloseTo(s.now!.form, 10);
+    expect(freshnessByDate(s.points).get(today)).toBeCloseTo(s.now!.formPct!, 10);
   });
 
   it('un bloque brusco tras semanas suaves pide atención (ratio, rampa y subida semanal)', () => {
@@ -55,8 +55,8 @@ describe('estado de forma de hoy', () => {
   });
 
   it('texto de la rampa', () => {
-    expect(rampText(9)).toMatch(/demasiado rápido/);
-    expect(rampText(6)).toMatch(/Vigilar/);
+    expect(rampText(14)).toMatch(/demasiado rápido/);
+    expect(rampText(9)).toMatch(/Vigilar/);
     expect(rampText(-1)).toBe('Bajando');
     expect(rampText(2)).toBe('Subida sostenible');
   });

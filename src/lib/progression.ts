@@ -1,9 +1,9 @@
 /**
  * Progresión (fase 3 del informe del dashboard):
- *  - VO2máx estimado por sesión: el coste de oxígeno del ritmo (fórmula de Daniels) dividido por la
- *    fracción de VO2máx que corresponde a la FC (Swain 1994: %FCmáx = 0,64 × %VO2máx + 37). Solo en
- *    carreras de asfalto/cinta con poco desnivel, sin las muy cortas ni a FC muy baja o muy alta. Es una
- *    estimación ruidosa: se usa su media móvil de 28 días.
+ *  - VO2máx estimado por sesión: el coste de oxígeno del ritmo (fórmula de Daniels, usando GAP si está
+ *    disponible) convertido con Swain & Leutholtz (1997: %VO2R ≈ %HRR usando FC en reposo y máxima) o, sin FC
+ *    en reposo, Swain (1994). Solo en carreras continuas de asfalto/cinta con poco desnivel, sin sesiones
+ *    anaeróbicas/series ni FC muy baja o muy alta. Es una estimación ruidosa: se usa su media móvil de 28 días.
  *  - Pronósticos a lo largo del tiempo: el VO2máx estimado de cada semana (media de 28 días) usado como VDOT.
  *    Se mueve con la forma; con la mejor marca de 90 días salía plano durante meses.
  *  - Competiciones: VDOT de la carrera (con el tiempo total) frente al VO2máx estimado de ese momento.
@@ -14,24 +14,43 @@ import type { Activity } from './garmin/types';
 import { raceTime } from './races';
 
 const ROAD = /^(running|treadmill_running|street_running|track_running|indoor_running)$/;
+const VO2_REST = 3.5;
+/** Días máximos de antigüedad de una estimación de VO2máx para considerarla vigente. */
+export const VO2_MAX_STALE_DAYS = 28;
 
-/** Carreras en las que la estimación por FC tiene sentido. */
+/** Carreras en las que la estimación por FC tiene sentido (excluye trail y sesiones anaeróbicas/series). */
 export function isVo2Candidate(a: Activity): boolean {
   if (!ROAD.test(a.typeKey) || !a.avgHr) return false;
   if (a.distanceKm < 3 || a.movingS < 20 * 60 || a.movingS > 150 * 60) return false;
+  if (a.trainingEffectLabel && /ANAEROBIC|SPEED|SPRINT/i.test(a.trainingEffectLabel)) return false;
+  if (a.anaerobicTE !== undefined && a.anaerobicTE >= 2.5) return false;
   return (a.elevationGainM ?? 0) / a.distanceKm <= 15;
 }
 
 /** Coste de oxígeno (ml/kg/min) de correr a `v` m/min (Daniels/Gilbert). */
 export const vo2AtSpeed = (v: number) => -4.6 + 0.182258 * v + 0.000104 * v * v;
 
-/** VO2máx estimado de una sesión, o undefined si la FC queda fuera del rango útil (65–95 % de la máxima). */
-export function vo2FromRun(a: Pick<Activity, 'distanceKm' | 'movingS' | 'avgHr'>, maxHr: number): number | undefined {
+/**
+ * VO2máx estimado de una sesión con Swain & Leutholtz (%HRR = %VO2R cuando hay FC en reposo) o Swain (%FCmáx).
+ * Usa el ritmo ajustado por pendiente de Garmin si existe; undefined si la FC queda fuera del rango útil.
+ */
+export function vo2FromRun(
+  a: Pick<Activity, 'distanceKm' | 'movingS' | 'avgHr' | 'avgGapSpeedMs'>,
+  maxHr: number,
+  restingHr?: number,
+): number | undefined {
   if (!a.avgHr || a.movingS <= 0 || a.distanceKm <= 0 || maxHr <= 0) return undefined;
+  const vMin = a.avgGapSpeedMs && a.avgGapSpeedMs > 0 ? a.avgGapSpeedMs * 60 : (a.distanceKm * 1000) / (a.movingS / 60);
+  const vo2 = vo2AtSpeed(vMin);
+  if (restingHr !== undefined && restingHr > 0 && maxHr > restingHr) {
+    const hrr = (a.avgHr - restingHr) / (maxHr - restingHr);
+    if (hrr < 0.55 || hrr > 0.92 || vo2 <= VO2_REST) return undefined;
+    return VO2_REST + (vo2 - VO2_REST) / hrr;
+  }
   const pctHr = a.avgHr / maxHr;
   if (pctHr < 0.65 || pctHr > 0.95) return undefined;
   const pctVo2 = (pctHr - 0.37) / 0.64;
-  return vo2AtSpeed((a.distanceKm * 1000) / (a.movingS / 60)) / pctVo2;
+  return vo2 / pctVo2;
 }
 
 export interface Vo2EstimatePoint {
@@ -42,10 +61,10 @@ export interface Vo2EstimatePoint {
   avg28?: number;
 }
 
-export function vo2Trend(runs: Activity[], maxHr: number): Vo2EstimatePoint[] {
+export function vo2Trend(runs: Activity[], maxHr: number, restingHr?: number): Vo2EstimatePoint[] {
   const pts = runs
     .filter(isVo2Candidate)
-    .map((a) => ({ date: a.date, id: a.id, value: vo2FromRun(a, maxHr) }))
+    .map((a) => ({ date: a.date, id: a.id, value: vo2FromRun(a, maxHr, restingHr) }))
     .filter((p): p is { date: string; id: number; value: number } => p.value !== undefined)
     .sort((a, b) => a.date.localeCompare(b.date));
   return pts.map((p) => {
@@ -55,9 +74,16 @@ export function vo2Trend(runs: Activity[], maxHr: number): Vo2EstimatePoint[] {
   });
 }
 
-/** Último valor de la media móvil en o antes de `date` (la forma estimada de ese día). */
-export function vo2At(trend: Vo2EstimatePoint[], date: string): number | undefined {
-  return trend.findLast((p) => p.date <= date && p.avg28 !== undefined)?.avg28;
+/** Último valor de la media móvil en o antes de `date` (con opción de excluir el mismo día y caducidad). */
+export function vo2At(
+  trend: Vo2EstimatePoint[],
+  date: string,
+  opts?: { strictBefore?: boolean; maxAgeDays?: number },
+): number | undefined {
+  const last = trend.findLast((p) => (opts?.strictBefore ? p.date < date : p.date <= date) && p.avg28 !== undefined);
+  if (!last) return undefined;
+  if (opts?.maxAgeDays !== undefined && last.date < addDays(date, -opts.maxAgeDays)) return undefined;
+  return last.avg28;
 }
 
 export interface PredictionPoint {
@@ -120,7 +146,7 @@ export function analyzeRace(race: Activity, trend: Vo2EstimatePoint[]): RaceAnal
   // En trail o ultra la marca depende del terreno: el VDOT no es comparable
   const isRun = /run/.test(race.typeKey) && !/trail|ultra/.test(race.typeKey);
   const raceVdot = isRun && race.distanceKm >= 3 && t > 0 ? vdot(race.distanceKm * 1000, t) : undefined;
-  const shape = vo2At(trend, race.date);
+  const shape = vo2At(trend, race.date, { strictBefore: true, maxAgeDays: VO2_MAX_STALE_DAYS });
   return { raceVdot, shape, diff: raceVdot !== undefined && shape !== undefined ? raceVdot - shape : undefined };
 }
 

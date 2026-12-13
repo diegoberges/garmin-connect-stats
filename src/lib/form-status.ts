@@ -105,11 +105,9 @@ export function formStatus(activities: Activity[], today: string, hr: HrParams):
   const before42 = points.at(-43)?.fitness;
   const ready = now?.formPct !== undefined;
   const ratio = ready ? acwr(now) : undefined;
-  const weekly = weeklyChange(weeklyLoad(activities, 6, today, hr));
-  const strength =
-    weeklyLoad(activities, 5, today, hr)
-      .slice(0, -1)
-      .reduce((a, w) => a + w.strengthDays, 0) / 4;
+  const weeks6 = weeklyLoad(activities, 6, today, hr);
+  const weekly = weeklyChange(weeks6);
+  const strength = weeks6.slice(-5, -1).reduce((a, w) => a + w.strengthDays, 0) / 4;
   const base: Omit<FormStatus, 'warnings'> = {
     points,
     now,
@@ -128,7 +126,7 @@ export function formStatus(activities: Activity[], today: string, hr: HrParams):
   return { ...base, warnings: warningsFor(base) };
 }
 
-/** Frescura (forma, TSB) de cada día del modelo, para la disposición de Salud. */
+/** Frescura (% de la forma física, TSB%) de cada día del modelo, para la disposición de Salud. */
 export function freshnessByDate(points: PmcPoint[]): Map<string, number> {
-  return new Map(points.filter((p) => p.formPct !== undefined).map((p) => [p.date, p.form]));
+  return new Map(points.filter((p) => p.formPct !== undefined).map((p) => [p.date, p.formPct!]));
 }

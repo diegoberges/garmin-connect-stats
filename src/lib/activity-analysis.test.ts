@@ -71,15 +71,24 @@ describe('misma ruta', () => {
     expect(haversineM(41.6488, -0.8891, 41.6498, -0.8891)).toBeCloseTo(111, 0);
   });
 
-  it('mismo deporte, salida a < 250 m y distancia ±5 %, en orden cronológico', () => {
-    const target = act(1, { startLocal: '2026-11-10 08:00:00' });
+  it('mismo deporte, salida/llegada a < 250 m, distancia ±5 % y desnivel comparable, en orden cronológico', () => {
+    const target = act(1, { startLocal: '2026-11-10 08:00:00', elevationGainM: 40, endLat: 41.6489, endLon: -0.889 });
     const acts = [
       target,
-      act(2, { startLocal: '2026-10-01 08:00:00', distanceKm: 10.3, startLat: 41.6495 }),
+      act(2, {
+        startLocal: '2026-10-01 08:00:00',
+        distanceKm: 10.3,
+        startLat: 41.6495,
+        elevationGainM: 55, // dentro del margen de barómetro (±25 m)
+        endLat: 41.649,
+        endLon: -0.8891,
+      }),
       act(3, { startLocal: '2026-09-01 08:00:00', distanceKm: 12 }), // distancia distinta
       act(4, { startLocal: '2026-08-01 08:00:00', startLat: 41.66 }), // sale a ~1,2 km
       act(5, { startLocal: '2026-07-01 08:00:00', typeKey: 'walking' }), // otro deporte
       act(6, { startLocal: '2026-06-01 08:00:00', typeKey: 'treadmill_running', startLat: undefined }),
+      act(8, { startLocal: '2026-05-01 08:00:00', elevationGainM: 180 }), // ruta de cuestas
+      act(9, { startLocal: '2026-04-01 08:00:00', endLat: 41.66, endLon: -0.889 }), // otro destino
     ];
     expect(sameRoute(target, acts).map((a) => a.id)).toEqual([2, 1]);
     expect(sameRoute(act(7, { startLat: undefined }), acts)).toEqual([]);
