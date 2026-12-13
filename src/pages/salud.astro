@@ -165,22 +165,28 @@ const readyDate =
 const ready = readiness(all, readyDate, tsb, settingsTarget ? settingsTarget * 3600 : undefined);
 // Lo que tira hacia abajo de la disposición: se dice fuera del desglose plegado
 const lowParts = ready?.parts.filter((x) => x.z < -1) ?? [];
+const freshPctAt = form?.points.find((p) => p.date === readyDate)?.formPct;
+/** Qué resta a la disposición. Si aun así queda en tu día normal, se dice que lo compensa el resto (si no, «le resta»
+ * junto a un 50 se leía contradictorio). */
+function lowPartsText(): string {
+  const list = lowParts.map((x) => `${lowerLabel(x.label)} (${PART_VALUE[x.key](x.value)})`).join(', ');
+  if (ready && ready.score >= 40 && ready.score < 65) return `: ${list} resta, pero lo compensa el resto`;
+  return `; le resta ${list}`;
+}
 /** "Sueño de anoche" → "sueño de anoche"; las siglas (VFC, FC) se quedan como están */
 const lowerLabel = (l: string) => (/^[A-Z]{2}/.test(l) ? l : l.charAt(0).toLowerCase() + l.slice(1));
 const offSignal = status.signals.find((x) => x.state === 'warn');
 // Con una sola señal fuera, el estado sigue siendo normal, pero se dice cuál: "ninguna" sería falso.
-// Si ninguna señal se sale pero algo de anoche baja la disposición (casi siempre el sueño), el veredicto lo nombra
+// Si ninguna señal se sale pero el sueño de anoche baja la disposición, el veredicto lo nombra
 // y el borde va en ámbar: «Todo dentro de tu rango» en verde junto a «baja por sueño» se leía contradictorio.
 function lowVerdict(allInRange: boolean) {
-  if (!allInRange || lowParts.length === 0) return STATE_TEXT[status.state];
-  const onlySleep = lowParts.every((x) => x.key === 'sleep');
+  // Solo el sueño: la VFC y la FC en reposo ya tienen su señal (con su umbral), y nombrarlas aquí con la regla de la
+  // disposición (z < −1) daba «salvo FC en reposo» con la señal de FC en reposo «En rango»
+  const sleep = lowParts.find((x) => x.key === 'sleep');
+  if (!allInRange || !sleep) return STATE_TEXT[status.state];
   return {
-    title: onlySleep
-      ? 'En tu rango, pero dormiste poco'
-      : `En tu rango, salvo ${lowParts.map((x) => lowerLabel(x.label)).join(' y ')}`,
-    text: onlySleep
-      ? 'Las señales de varios días están en tu rango; la noche corta resta a la disposición de hoy. Si se repite, conviene un día más suave.'
-      : 'Las señales de varios días están en tu rango, pero lo de anoche resta a la disposición de hoy.',
+    title: 'En tu rango, pero dormiste poco',
+    text: 'Las señales de varios días están en tu rango; la noche corta resta a la disposición de hoy. Si se repite, conviene un día más suave.',
     tone: 'warn' as const,
   };
 }
@@ -198,7 +204,11 @@ const PART_VALUE: Record<string, (v: number) => string> = {
   hrv: (x) => `${Math.round(x)} ms`,
   rhr: (x) => `${Math.round(x)} ppm`,
   sleep: (x) => hoursMinutes(x),
-  tsb: (x) => `${x > 0 ? '+' : ''}${Math.round(x)}`,
+  // La frescura, en % de la forma física, como en la tarjeta de estado de forma (el cálculo usa la absoluta)
+  tsb: (x) => {
+    const pct = freshPctAt ?? x;
+    return `${pct > 0 ? '+' : ''}${Math.round(pct)}${freshPctAt === undefined ? '' : ' %'}`;
+  },
 };
 const zText = (z: number) => `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1).replace('.', ',')} DE`;
 
@@ -358,7 +368,16 @@ const regularity = sleepRegularity(all, today);
 const regSpec: ChartSpec | undefined = regularity && {
   type: 'rangeBar',
   categories: regularity.nights.map((n) => shortDate(n.date)),
-  series: [{ name: 'En la cama', data: regularity.nights.map((n) => [n.bed, n.wake]), color: 1 }],
+  // Como en Horas de sueño, al lado: las noches anteriores en gris y anoche en color
+  series: [
+    {
+      name: 'En la cama',
+      data: regularity.nights.map((n) => [n.bed, n.wake]),
+      color: 1,
+      highlightLast: true,
+      highlightLabels: ['Anoche', 'Noches anteriores'],
+    },
+  ],
   format: 'clock',
   height: 240,
 };
@@ -568,12 +587,7 @@ const TONE = {
                     atención» a la vez) */}
                 <p class="text-sm font-medium">
                   {readinessLabel(ready.score)}
-                  {lowParts.length > 0 && (
-                    <span class="text-amber-300">
-                      ; le resta{' '}
-                      {lowParts.map((x) => `${lowerLabel(x.label)} (${PART_VALUE[x.key](x.value)})`).join(', ')}
-                    </span>
-                  )}
+                  {lowParts.length > 0 && <span class="text-amber-300">{lowPartsText()}</span>}
                 </p>
                 <Collapsible summary="Desglose y cómo se calcula" class="mt-2">
                   <ul class="space-y-0.5 text-xs">

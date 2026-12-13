@@ -124,6 +124,30 @@ export function analyzeRace(race: Activity, trend: Vo2EstimatePoint[]): RaceAnal
   return { raceVdot, shape, diff: raceVdot !== undefined && shape !== undefined ? raceVdot - shape : undefined };
 }
 
+/** Carreras con comparación necesarias para calibrar la diferencia habitual entre tus marcas y tu estimado. */
+export const FORM_OFFSET_MIN_RACES = 3;
+
+/**
+ * Diferencia habitual entre el VDOT de tus carreras y tu VO2máx estimado (mediana). El estimado por FC (Swain) suele
+ * salir por encima del VDOT de las marcas, así que sin descontarla casi todas las carreras salían «por debajo de tu
+ * forma». Con menos de FORM_OFFSET_MIN_RACES carreras no se calibra (0).
+ */
+export function formOffset(diffs: number[]): number {
+  if (diffs.length < FORM_OFFSET_MIN_RACES) return 0;
+  const s = diffs.toSorted((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/** Cada carrera frente a tu forma, descontando la diferencia habitual (`formOffset`). */
+export function calibrateRaces<K>(analyses: Map<K, RaceAnalysis>): { offset: number; analyses: Map<K, RaceAnalysis> } {
+  const diffs = [...analyses.values()].map((a) => a.diff).filter((d): d is number => d !== undefined);
+  const offset = formOffset(diffs);
+  const out = new Map<K, RaceAnalysis>();
+  for (const [k, a] of analyses) out.set(k, a.diff === undefined ? a : { ...a, diff: a.diff - offset });
+  return { offset, analyses: out };
+}
+
 /** Margen de VDOT para decir "en línea con tu forma" (por debajo, la diferencia está dentro del ruido). */
 export const FORM_MARGIN = 1;
 

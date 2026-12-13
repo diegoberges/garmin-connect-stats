@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from './garmin/types';
-import { fitnessChangeText, fitnessWeekText, formStatus, freshnessByDate, rampText } from './form-status';
+import {
+  fitnessChangeText,
+  fitnessWeekText,
+  formStatus,
+  freshnessByDate,
+  rampText,
+  zoneWithTrend,
+} from './form-status';
 import type { HrParams } from './load';
 
 const act = (date: string, over: Partial<Activity> = {}): Activity => ({
@@ -68,5 +75,17 @@ describe('tendencia de la forma física (la misma en Salud y en «¿Estás mejor
     expect(fitnessWeekText(1)).toBe('subiendo esta semana (+1,0)');
     expect(fitnessWeekText(0.2)).toBe('estable esta semana');
     expect(fitnessWeekText(undefined)).toBeUndefined();
+  });
+});
+
+describe('zoneWithTrend', () => {
+  const transition = { zone: 'transition' as const, label: 'Muy descansado', text: 'puedes estar perdiendo forma' };
+  it('«perdiendo forma» solo si la forma física baja esta semana', () => {
+    expect(zoneWithTrend(transition, -1).text).toBe('puedes estar perdiendo forma');
+    expect(zoneWithTrend(transition, 0.5).text).toContain('aún no baja');
+  });
+  it('las demás zonas no cambian', () => {
+    const fresh = { zone: 'fresh' as const, label: 'Fresco', text: 'x' };
+    expect(zoneWithTrend(fresh, 2)).toBe(fresh);
   });
 });

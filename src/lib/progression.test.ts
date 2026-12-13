@@ -3,6 +3,8 @@ import { predictTime, vdot } from './efficiency';
 import type { Activity } from './garmin/types';
 import {
   formVerdict,
+  calibrateRaces,
+  formOffset,
   analyzeRace,
   isVo2Candidate,
   predictionTrend,
@@ -125,5 +127,25 @@ describe('vo2AxisRange', () => {
   it('con datos casi planos abre al menos 3 intervalos; sin datos, nada', () => {
     expect(vo2AxisRange([52.4, 52.5], [])).toEqual({ min: 48, max: 56, ticks: 4 });
     expect(vo2AxisRange([], [])).toBeUndefined();
+  });
+});
+
+describe('calibración de la forma en carrera', () => {
+  it('formOffset: mediana con 3 carreras o más; si no, 0', () => {
+    expect(formOffset([-4, -3, -5])).toBe(-4);
+    expect(formOffset([-4, -2])).toBe(0);
+  });
+  it('calibrateRaces descuenta la diferencia habitual', () => {
+    const m = new Map([
+      [1, { raceVdot: 45, shape: 49, diff: -4 }],
+      [2, { raceVdot: 44, shape: 49, diff: -5 }],
+      [3, { raceVdot: 47, shape: 49, diff: -2 }],
+      [4, { raceVdot: undefined, shape: 49, diff: undefined }],
+    ]);
+    const { offset, analyses } = calibrateRaces(m);
+    expect(offset).toBe(-4);
+    expect(analyses.get(1)!.diff).toBe(0);
+    expect(analyses.get(3)!.diff).toBe(2);
+    expect(analyses.get(4)!.diff).toBeUndefined();
   });
 });

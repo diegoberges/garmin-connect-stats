@@ -41,7 +41,8 @@ if (client) {
       // Con menos de 42 días de historial la forma física está a medio construir: ni ratio ni forma
       if (now?.formPct !== undefined) {
         ratio = acwr(now);
-        form = now.form;
+        // En % de la forma física, como en el estado de forma de Salud (la misma palabra, la misma escala)
+        form = now.formPct;
       } else if (now) {
         calibrating = true;
       }
@@ -123,7 +124,7 @@ function signed(v: number): string {
         </div>
         <div>
           <dt class="text-xs text-muted-foreground">Frescura</dt>
-          <dd class="font-semibold tabular-nums">{form === undefined ? '—' : signed(form)}</dd>
+          <dd class="font-semibold tabular-nums">{form === undefined ? '—' : `${signed(Math.round(form))} %`}</dd>
         </div>
         <div>
           <dt class="text-xs text-muted-foreground">VFC y FC en reposo</dt>

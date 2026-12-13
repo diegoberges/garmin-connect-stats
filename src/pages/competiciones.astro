@@ -15,7 +15,7 @@ import TrophyTip from '../components/TrophyTip.astro';
 import { clientFor, getAllActivities, getHrReference, getRaces, type Activity } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
 import { bestRaceIds, CATEGORY_SLUG, categoryProgress, raceCategory, raceTime, type RaceCategory } from '../lib/races';
-import { analyzeRace, formVerdict, vo2Trend } from '../lib/progression';
+import { analyzeRace, calibrateRaces, formVerdict, vo2Trend } from '../lib/progression';
 import { estimateHrParams } from '../lib/load';
 import { activityLabel, duration, int, km, pace, shortDate } from '../lib/format';
 import { card } from '../lib/ui';
@@ -49,7 +49,11 @@ const trend = everything
       maxHr,
     )
   : [];
-const analysis = new Map((races ?? []).map((r) => [r.id, analyzeRace(r, trend)]));
+// Frente a tu forma, descontando la diferencia habitual entre tus marcas y tu estimado (si no, casi todas salían
+// «por debajo»)
+const { offset: formGap, analyses: analysis } = calibrateRaces(
+  new Map((races ?? []).map((r) => [r.id, analyzeRace(r, trend)])),
+);
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${km(Math.abs(v))}`;
 /** "↓ por debajo de tu forma" (o "≈ en línea con tu forma"); la cifra, con su unidad (VDOT), va debajo */
 function formText(id: number): { text: string; cls: string } | undefined {
@@ -240,7 +244,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                             <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:hidden">
                               <span class="whitespace-nowrap">{shortDate(r.date)}</span>
                               <span class="whitespace-nowrap">
-                                {r.distanceKm > 0 ? `${km(r.distanceKm, 2)} km` : ''}
+                                {r.distanceKm > 0 ? `· ${km(r.distanceKm, 2)} km` : ''}
                                 {cat !== 'Otra' && <span class:list={['race-badge', CAT_CLASS[cat]]}>{cat}</span>}
                               </span>
                               {formText(r.id) && (
@@ -277,7 +281,7 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                               <span class="block text-xs text-muted-foreground">
                                 VDOT {km(analysis.get(r.id)!.raceVdot)}
                                 {analysis.get(r.id)!.diff !== undefined
-                                  ? ` frente a ${km(analysis.get(r.id)!.raceVdot! - analysis.get(r.id)!.diff!)} de tu forma (${signed(analysis.get(r.id)!.diff!)})`
+                                  ? ` frente a ${km(analysis.get(r.id)!.raceVdot! - analysis.get(r.id)!.diff!)} esperado (${signed(analysis.get(r.id)!.diff!)})`
                                   : ''}
                               </span>
                             )}
@@ -303,9 +307,13 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
           {[...analysis.values()].some((a) => a.diff !== undefined) && (
             <Collapsible summary="Cómo se compara con tu forma" class="mt-1">
               <p class="max-w-prose text-xs text-muted-foreground">
-                El VDOT de Daniels que da tu marca frente a tu VO2máx estimado de las 4 semanas previas a la carrera.
-                Con ±1 de diferencia se considera en línea (dentro del ruido de la estimación). Orientativo; en trail o
-                con mucho desnivel no es comparable y no se calcula.
+                El VDOT de Daniels que da tu marca frente al esperado: tu VO2máx estimado de las 4 semanas previas a la
+                carrera
+                {formGap !== 0
+                  ? `, ${formGap < 0 ? 'menos' : 'más'} ${km(Math.abs(formGap))}, la diferencia habitual entre tus carreras y tu estimado (mediana; el estimado por FC suele salir más alto que lo que das en carrera)`
+                  : ''}
+                . Con ±1 se considera en línea (dentro del ruido). Orientativo; en trail o con mucho desnivel no es
+                comparable y no se calcula.
               </p>
             </Collapsible>
           )}
