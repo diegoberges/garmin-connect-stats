@@ -112,6 +112,22 @@ export async function getActivities(
   return all.sort((a, b) => b.startLocal.localeCompare(a.startLocal));
 }
 
+function sensorInfo(
+  sensors?: {
+    antplusDeviceType?: string;
+    bleDeviceType?: string;
+    localDeviceType?: string;
+    productName?: string;
+  }[],
+): Pick<ActivityExtra, 'hrSource' | 'hrSensorName'> {
+  if (!sensors?.length) return {};
+  const strap = sensors.find((sn) => sn.antplusDeviceType === 'HEART_RATE' || sn.bleDeviceType === 'HEART_RATE');
+  if (strap) return { hrSource: 'strap', ...(strap.productName ? { hrSensorName: strap.productName } : {}) };
+  const wrist = sensors.find((sn) => sn.localDeviceType === 'WHR');
+  if (wrist) return { hrSource: 'wrist' };
+  return {};
+}
+
 /** El listado ya trae todo lo que usamos; el detalle no aporta zonas ni splits por km. */
 export async function getActivity(
   client: GarminClient,
@@ -152,6 +168,8 @@ export async function getActivity(
       avgPower: num(s.averagePower),
       normPower: num(s.normalizedPower),
       maxPower: num(s.maxPower),
+      recoveryHr: num(s.recoveryHeartRate),
+      ...sensorInfo(detail.metadataDTO?.sensors),
     },
   };
 }

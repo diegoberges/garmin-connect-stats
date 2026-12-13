@@ -158,6 +158,92 @@ describe('parseActivityFile (sintético)', () => {
     expect(steady.decoupling?.onsetS).toBeUndefined();
   });
 
+  it('extrae laps, recoveryHr, fuente de FC, cadenceLock (óptico vs banda) y estrategia de ritmo', () => {
+    const buildRich = (withStrap: boolean) => {
+      const encoder = new Encoder();
+      const write = (mesg: Record<string, unknown>) => encoder.writeMesg(mesg as never);
+      const baseMs = Date.UTC(2026, 10, 1, 8, 0, 0);
+      write({
+        mesgNum: Profile.MesgNum.FILE_ID,
+        type: 'activity',
+        manufacturer: 'garmin',
+        timeCreated: new Date(baseMs),
+      });
+      write({
+        mesgNum: Profile.MesgNum.DEVICE_INFO,
+        timestamp: new Date(baseMs),
+        sourceType: 'local',
+        deviceType: 10,
+      });
+      if (withStrap) {
+        write({
+          mesgNum: Profile.MesgNum.DEVICE_INFO,
+          timestamp: new Date(baseMs),
+          sourceType: 'antplus',
+          deviceType: 120,
+        });
+      }
+      // 180 puntos × 10 s = 30 min; FC acoplada a la cadencia (174 vs 172) y acelerando la 2.ª mitad (negativo)
+      for (let i = 0; i <= 180; i++) {
+        const t = i * 10;
+        const prevDist = i < 90 ? t * 3.2 : 900 * 3.2 + (t - 900) * 3.6;
+        write({
+          mesgNum: Profile.MesgNum.RECORD,
+          timestamp: new Date(baseMs + t * 1000),
+          distance: prevDist,
+          heartRate: 174,
+          cadence: 86,
+          enhancedAltitude: 100,
+        });
+      }
+      write({
+        mesgNum: Profile.MesgNum.LAP,
+        timestamp: new Date(baseMs + 900_000),
+        totalTimerTime: 900,
+        totalDistance: 2880,
+        intensity: 'warmup',
+        avgHeartRate: 140,
+      });
+      write({
+        mesgNum: Profile.MesgNum.LAP,
+        timestamp: new Date(baseMs + 1_200_000),
+        totalTimerTime: 240,
+        totalDistance: 1000,
+        intensity: 'active',
+        avgHeartRate: 172,
+        maxHeartRate: 180,
+      });
+      write({
+        mesgNum: Profile.MesgNum.LAP,
+        timestamp: new Date(baseMs + 1_290_000),
+        totalTimerTime: 90,
+        totalDistance: 200,
+        intensity: 'rest',
+        avgHeartRate: 138,
+      });
+      write({
+        mesgNum: Profile.MesgNum.EVENT,
+        timestamp: new Date(baseMs + 1_920_000),
+        event: 'recoveryHr',
+        data: 132,
+      });
+      return encoder.close();
+    };
+
+    const wrist = parseActivityFile(buildRich(false))!;
+    expect(wrist.hrSource).toBe('wrist');
+    expect(wrist.recoveryHrBpm).toBe(132);
+    expect(wrist.laps).toHaveLength(3);
+    expect(wrist.laps![1].kind).toBe('active');
+    expect(wrist.cadenceLock?.suspected).toBe(true);
+    expect(wrist.cadenceLock?.pct).toBeGreaterThanOrEqual(90);
+    expect(wrist.pacing?.style).toBe('Negativo');
+
+    const strap = parseActivityFile(buildRich(true))!;
+    expect(strap.hrSource).toBe('strap');
+    expect(strap.cadenceLock?.suspected).toBe(false);
+  });
+
   it('funciona con FIT suelto sin GPS ni distancia (eje en minutos y sin parciales)', () => {
     const fit = makeSyntheticFit({ points: 10, stepS: 10, speedMs: 0, withGps: false, withHrv: false });
     const track = parseActivityFile(fit)!;

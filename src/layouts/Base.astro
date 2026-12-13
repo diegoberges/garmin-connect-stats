@@ -29,7 +29,14 @@ interface NavItem {
 }
 const nav: NavItem[] = [
   { href: '/salud', label: 'Salud' },
-  { href: '/rendimiento', label: 'Rendimiento' },
+  {
+    href: '/rendimiento',
+    label: 'Rendimiento',
+    children: [
+      { href: '/rendimiento', label: 'Rendimiento', description: 'Carga, eficiencia, durabilidad y circuitos' },
+      { href: '/planificador', label: 'Planificador', description: 'Zonas de ritmo, parciales de carrera y tapering' },
+    ],
+  },
   {
     href: '/actividades',
     label: 'Actividades',

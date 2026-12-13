@@ -9,11 +9,12 @@
 import type { Activity } from './garmin/types';
 import { sportGroup } from './volume';
 
-export type IssueKind = 'duplicate' | 'gps' | 'hr';
+export type IssueKind = 'duplicate' | 'gps' | 'hr' | 'cadence_lock';
 export const ISSUE_LABELS: Record<IssueKind, string> = {
   duplicate: 'Posible duplicada',
   gps: 'Posible error de GPS',
   hr: 'FC imposible',
+  cadence_lock: 'Posible bloqueo de cadencia',
 };
 
 export interface DataIssue {
@@ -32,12 +33,16 @@ export const DUP_DURATION = 0.1;
 export const MAX_KMH: Record<string, number> = { run: 25, walk: 12, cycling: 80 };
 export const ZERO_DISTANCE_MIN = 10;
 export const MAX_HR = 220;
+export const CADENCE_LOCK_DIFF_BPM = 2;
+export const CADENCE_LOCK_MIN_HR = 155;
+export const CADENCE_LOCK_MIN_S = 20 * 60;
 
 /** Qué hacer en Garmin Connect con cada aviso (la app solo lee: se corrige allí). */
 export const ISSUE_ACTIONS: Record<IssueKind, string> = {
   duplicate: 'Borra una de las dos en Garmin Connect.',
   gps: 'Corrige la distancia o el tipo de deporte en Garmin Connect.',
   hr: 'Suele ser el sensor (sobre todo al empezar). Garmin no deja quitar solo la FC: recorta el tramo malo o bórrala.',
+  cadence_lock: 'Abre la actividad para confirmar en el FIT si el sensor óptico se enganchó a la cadencia.',
 };
 
 /**
@@ -61,6 +66,11 @@ export const ISSUE_STEPS: Record<IssueKind, string[]> = {
     'Si está al principio o al final, web: rueda dentada ⚙ → Recortar actividad, deja el pico fuera y guarda. App: menú ⋮ → Editar → Recortar actividad.',
     'Si está en medio, no se puede quitar solo: déjala como está o, si te estropea las estadísticas, elimínala (⚙ → Eliminar).',
     'Vuelve aquí y pulsa «Volver a revisar».',
+  ],
+  cadence_lock: [
+    'En el detalle de la actividad comprueba si se usó sensor óptico de muñeca y si FC y cadencia van paralelas en la gráfica.',
+    'Si es un bloqueo de cadencia, no uses su FC media para comparar eficiencia ni zonas; una banda pectoral o ajustar más la correa evita el artefacto.',
+    'Si recortas o eliminas la sesión en Garmin Connect, vuelve aquí y pulsa «Volver a revisar».',
   ],
 };
 
@@ -143,6 +153,19 @@ function hrIssue(a: Activity): DataIssue | undefined {
   return undefined;
 }
 
+function cadenceLockIssue(a: Activity): DataIssue | undefined {
+  if (sportGroup(a.typeKey) !== 'run') return undefined;
+  if (a.movingS < CADENCE_LOCK_MIN_S) return undefined;
+  if (a.avgHr === undefined || a.cadenceSpm === undefined) return undefined;
+  if (a.avgHr < CADENCE_LOCK_MIN_HR || a.cadenceSpm < 145) return undefined;
+  if (Math.abs(a.avgHr - a.cadenceSpm) > CADENCE_LOCK_DIFF_BPM) return undefined;
+  return {
+    activity: a,
+    kind: 'cadence_lock',
+    detail: `FC media (${Math.round(a.avgHr)} ppm) casi idéntica a la cadencia (${Math.round(a.cadenceSpm)} pasos/min) en ${Math.round(a.movingS / 60)} min; abre la actividad para confirmarlo en el FIT`,
+  };
+}
+
 export function dataIssues(activities: Activity[]): DataIssue[] {
   const out = duplicates(activities);
   for (const a of activities) {
@@ -150,6 +173,8 @@ export function dataIssues(activities: Activity[]): DataIssue[] {
     if (gps) out.push(gps);
     const hr = hrIssue(a);
     if (hr) out.push(hr);
+    const lock = cadenceLockIssue(a);
+    if (lock) out.push(lock);
   }
   return out.sort((x, y) => y.activity.startLocal.localeCompare(x.activity.startLocal));
 }

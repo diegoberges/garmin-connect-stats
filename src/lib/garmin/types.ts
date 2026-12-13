@@ -76,6 +76,8 @@ export interface Activity {
 export const BEST_EFFORT_DISTANCES = [1000, 1609, 5000, 10000, 21098, 42195] as const;
 export type BestEffortDistance = (typeof BEST_EFFORT_DISTANCES)[number];
 
+export type HrSource = 'strap' | 'wrist';
+
 /** Métricas extra del detalle de una actividad (summaryDTO); todas opcionales según deporte y sensores. */
 export interface ActivityExtra {
   elevationLossM?: number;
@@ -106,6 +108,12 @@ export interface ActivityExtra {
   avgPower?: number;
   normPower?: number;
   maxPower?: number;
+  /** FC de recuperación tras la sesión (ppm) */
+  recoveryHr?: number;
+  /** Fuente de frecuencia cardiaca declarada en sensores */
+  hrSource?: HrSource;
+  /** Nombre del sensor externo de FC si está disponible */
+  hrSensorName?: string;
 }
 
 export interface DayHealth {

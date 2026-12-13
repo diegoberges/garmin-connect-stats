@@ -12,10 +12,13 @@ import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
 import TrophyTip from '../components/TrophyTip.astro';
+import ChartCard from '../components/ChartCard.astro';
+import type { ChartSpec } from '../lib/chart-spec';
 import type { Activity, HrReference } from '../lib/garmin';
 import { clientFor, getAllActivities, getHrReference, getRaces } from '../lib/garmin';
 import { isoDate } from '../lib/dates';
 import { bestRaceIds, CATEGORY_SLUG, categoryProgress, raceCategory, raceTime, type RaceCategory } from '../lib/races';
+import { analyzeRaceBlock } from '../lib/race-block';
 import { analyzeRace, calibrateRaces, formVerdict, vo2Trend } from '../lib/progression';
 import { estimateHrParams } from '../lib/load';
 import { activityLabel, duration, int, km, pace, shortDate } from '../lib/format';
@@ -108,6 +111,50 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
   Media: 'cat-half',
   Maratón: 'cat-marathon',
 };
+
+// Bloque pre-competición (?bloque=<id>): 12 semanas previas a la carrera elegida
+const runRaces = (races ?? []).filter((r) => /run/.test(r.typeKey) && r.distanceKm >= 1);
+const blockParam = Number(Astro.locals.query.get('bloque'));
+const selectedBlockRace = runRaces.find((r) => r.id === blockParam) ?? runRaces[0];
+const block =
+  selectedBlockRace && everything
+    ? analyzeRaceBlock(selectedBlockRace, everything, { ...hr, sex: Astro.locals.settings.sex }, 12)
+    : undefined;
+const blockHref = (id: number) => {
+  const q = new URLSearchParams(Astro.locals.query);
+  q.set('bloque', String(id));
+  return `?${q}#bloque`;
+};
+const blockItems = runRaces.slice(0, 6).map((r) => ({
+  href: blockHref(r.id),
+  label: `${r.name} · ${shortDate(r.date)}`,
+  active: r.id === selectedBlockRace?.id,
+}));
+const blockSpec: ChartSpec | undefined = block
+  ? {
+      type: 'bar',
+      categories: block.weeks.map((w) => w.label),
+      series: [{ name: 'Km de carrera', data: block.weeks.map((w) => Math.round(w.km * 10) / 10), color: 1 }],
+      format: 'km',
+      height: 220,
+    }
+  : undefined;
+const blockTaperText = (() => {
+  const d = block?.taperDropPct;
+  if (d === undefined) return '—';
+  if (d >= 0) return `−${int(d)} %`;
+  return `+${int(Math.abs(d))} %`;
+})();
+const blockEfText = (() => {
+  if (!block || block.efStartPaceS === undefined || block.efEndPaceS === undefined || block.efDiffS === undefined) {
+    return undefined;
+  }
+  const diff = block.efDiffS;
+  let dir = 'estable';
+  if (diff <= -2) dir = `${int(Math.abs(diff))} s/km más rápido`;
+  else if (diff >= 2) dir = `${int(diff)} s/km más lento`;
+  return `${pace(block.efStartPaceS)} → ${pace(block.efEndPaceS)} /km a ${block.refHr} ppm (${dir})`;
+})();
 ---
 
 <Base title="Competiciones">
@@ -242,6 +289,15 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
                               {r.name}
                             </a>
                             {!/^running$/.test(r.typeKey) && <span class="chip ml-2">{activityLabel(r.typeKey)}</span>}
+                            {/run/.test(r.typeKey) && everything && r.distanceKm >= 1 && (
+                              <a
+                                href={blockHref(r.id)}
+                                class="ml-2 text-xs text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground max-sm:hidden"
+                                data-no-loading
+                              >
+                                Ver bloque
+                              </a>
+                            )}
                             {/* En móvil, lo accesorio en una segunda línea: fecha, distancia y forma */}
                             <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:hidden">
                               <span class="whitespace-nowrap">{shortDate(r.date)}</span>
@@ -297,6 +353,81 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
           </section>
         </div>
       )}
+      {block && blockSpec && (
+        <section id="bloque" class="scroll-mt-4 space-y-4 pt-2" aria-labelledby="bloque-titulo">
+          <div class="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <h2 id="bloque-titulo" class="type-section">
+                Bloque pre-competición (12 semanas)
+              </h2>
+              <p class="mt-0.5 max-w-[80ch] text-xs text-muted-foreground">
+                Cómo llegaste a <span class="font-medium text-foreground">{block.race.name}</span> (
+                {shortDate(block.race.date)} {block.race.date.slice(0, 4)} · {km(block.race.distanceKm, 2)} km) en las
+                12 semanas previas.
+              </p>
+            </div>
+            {blockItems.length > 1 && <FilterGroup items={blockItems} label="Carrera del bloque" size="sm" />}
+          </div>
+          <div class="grid gap-4 lg:grid-cols-3">
+            <div class:list={[card, 'p-4']}>
+              <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <div>
+                  <dt class="type-label">Volumen medio</dt>
+                  <dd class="mt-0.5 type-kpi text-lg">{km(block.avgWeeklyKm)} km/sem</dd>
+                  <dd class="text-xs text-muted-foreground">
+                    Total {km(block.totalKm, 0)} km · pico {km(block.peakWeeklyKm)} km
+                  </dd>
+                </div>
+                <div>
+                  <dt class="type-label">Tiradas largas y fuerza</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">{block.longRunsCount} tiradas largas</dd>
+                  <dd class="text-xs text-muted-foreground">{block.strengthCount} sesiones de fuerza</dd>
+                </div>
+                <div>
+                  <dt class="type-label">Pico CTL / día D</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">
+                    {int(block.peakCtl)} / {int(block.raceCtl)}
+                  </dd>
+                  <dd class="text-xs text-muted-foreground">
+                    Frescura previa: {block.raceTsbPct !== undefined ? `${int(block.raceTsbPct)} %` : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="type-label">Tapering (2 sem) y Z1–Z2</dt>
+                  <dd class="mt-0.5 font-semibold tabular-nums">{blockTaperText}</dd>
+                  <dd class="text-xs text-muted-foreground">
+                    Zona baja: {block.lowZonePct !== undefined ? `${block.lowZonePct} %` : '—'}
+                  </dd>
+                </div>
+              </dl>
+              {blockEfText && (
+                <p class="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+                  <span class="font-medium text-foreground">Eficiencia en el bloque:</span> {blockEfText}
+                </p>
+              )}
+            </div>
+            <div class="lg:col-span-2">
+              <ChartCard
+                title="Kilómetros semanales hacia la carrera"
+                subtitle="De S-12 a S-1 (sin incluir el día de competición)"
+                spec={blockSpec}
+                how="Cada barra S-k cubre 7 días completos previos a la competición (S-1 acaba la víspera). Tirada larga = ≥ 15 km o ≥ 75 min."
+                table={{
+                  headers: ['Semana', 'Km', 'Sesiones', 'Largas', 'Fuerza', 'Carga'],
+                  rows: block.weeks.map((w) => [
+                    w.label,
+                    km(w.km),
+                    int(w.sessions),
+                    int(w.longRuns),
+                    int(w.strengthSessions),
+                    int(w.load),
+                  ]),
+                }}
+              />
+            </div>
+          </div>
+        </section>
+      )}
       {races && races.length > 0 && (
         <div class="max-w-[80ch] text-xs text-muted-foreground">
           <p>
@@ -324,6 +455,10 @@ const CAT_CLASS: Record<Exclude<RaceCategory, 'Otra'>, string> = {
     </div>
   )}
 </Base>
+
+<script>
+  import '../scripts/charts';
+</script>
 
 <style>
   /* Etiquetas de distancia: intensidad creciente de 5K a maratón */
