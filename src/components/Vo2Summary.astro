@@ -99,12 +99,13 @@ function pctLabel(): string {
             · {sex === 'male' ? 'hombres' : 'mujeres'} de {pct.group} años
           </span>
         </p>
-        <div class="relative mt-4 mb-5 h-2 bg-linear-to-r from-muted to-(--viz-1)" aria-hidden="true">
+        <div class="relative mt-4 mb-6 h-2 bg-muted" aria-hidden="true">
+          <span class="absolute inset-y-0 left-0 bg-(--viz-1)" style={`width:${scalePos(main)}%`} />
           {pct.marks
             .filter((m) => [25, 50, 75, 90].includes(m.p))
             .map((m) => (
               <span
-                class="absolute top-full mt-1 -translate-x-1/2 text-[10px] tabular-nums text-muted-foreground"
+                class="absolute top-full mt-1 -translate-x-1/2 text-xs tabular-nums text-muted-foreground"
                 style={`left:${scalePos(m.value)}%`}
               >
                 P{m.p}

@@ -57,7 +57,7 @@ describe('EF y carreras comparables', () => {
   it('media de 28 días', () => {
     const t = efTrend([run({ date: '2026-11-01' }), run({ id: 2, date: '2026-11-10', distanceKm: 11 })]);
     expect(t).toHaveLength(2);
-    expect(t[1].avg28).toBeCloseTo((t[0].ef + t[1].ef) / 2, 6);
+    expect(t[1].avg42).toBeCloseTo((t[0].ef + t[1].ef) / 2, 6);
   });
 });
 

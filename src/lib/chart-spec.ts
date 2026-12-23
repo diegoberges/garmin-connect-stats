@@ -38,7 +38,7 @@ export interface ChartSeries {
    * «Noches anteriores»). Sin esto, la leyenda pondría el nombre de la serie en su color y las barras grises
    * quedarían sin explicar. */
   highlightLabels?: [string, string];
-  /** «Cuaderno de laboratorio» en líneas: el último valor escrito al final de la línea, en el color de la serie. */
+  /** «Cuaderno de laboratorio» en líneas: el último valor junto a su nombre en la leyenda. */
   endLabel?: boolean;
 }
 

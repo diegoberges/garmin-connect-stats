@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pctChange, progressVerdict, recordsThisYear, trendDir } from './progress';
+import { pctChange, progressVerdict, recordsThisYear, trendDir, runEvidence } from './progress';
 
 describe('¿Estás mejorando?', () => {
   it('dirección con umbral y sentido', () => {
@@ -24,6 +24,23 @@ describe('¿Estás mejorando?', () => {
       { period: { timeS: 300 } },
     ];
     expect(recordsThisYear(rows)).toEqual({ count: 1, total: 3 });
+  });
+
+  it('evidencia: hacen falta 4 rodajes por ventana y uno en las últimas 4 semanas', () => {
+    const recent = ['2026-12-20', '2026-12-15', '2026-12-08', '2026-12-01'];
+    const previous = ['2026-11-05', '2026-10-30', '2026-10-20', '2026-10-12'];
+    const all = [...previous, ...recent];
+    expect(runEvidence(all, '2026-12-23')).toEqual({ recent: 4, previous: 4, last: '2026-12-20', state: 'ok' });
+    expect(runEvidence(all.slice(1), '2026-12-23').state).toBe('few');
+    expect(runEvidence(recent.slice(0, 2), '2026-12-23')).toMatchObject({ recent: 2, previous: 0, state: 'few' });
+    // Límite: 28 días después aún vale; 29, no
+    expect(runEvidence(all, '2027-01-17').state).toBe('ok');
+    expect(runEvidence(all, '2027-01-18').state).toBe('stale');
+    expect(runEvidence([], '2026-12-23')).toEqual({ recent: 0, previous: 0, state: 'few' });
+    expect(progressVerdict([undefined, undefined], 'stale')).toEqual({
+      title: 'Sin rodajes recientes para saberlo',
+      tone: 'muted',
+    });
   });
 
   it('veredicto', () => {

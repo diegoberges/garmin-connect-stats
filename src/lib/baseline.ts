@@ -19,6 +19,10 @@ export const RHR_MIN_ALERT_BPM = 3;
 export const RHR_ALERT_BPM = 5;
 export const RESP_WINDOW = 30;
 export const RESP_ALERT_RPM = 1.5;
+export const SLEEP_WINDOW = 60;
+export const SLEEP_MIN_NIGHTS = 21;
+/** Suelo de la DE del sueño (45 min, el mismo que la disposición): quien duerme muy regular no sale en ámbar por poco. */
+export const SLEEP_RANGE_SD_FLOOR_S = 45 * 60;
 
 const defined = (xs: (number | undefined)[]) => xs.filter((x): x is number => x !== undefined && Number.isFinite(x));
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -220,10 +224,8 @@ function hrvSignal(days: DayHealth[], fmt: Fmt): Signal {
     };
   }
   const adapt = hrvAdaptation(hrv);
-  const cvPart =
-    hrv.cv7 !== undefined
-      ? ` · CV ${(Math.round(hrv.cv7 * 10) / 10).toLocaleString('es-ES')} %${adapt?.cvElevated ? ' (inestable)' : ''}`
-      : '';
+  // El CV en cifras está en Recuperación; aquí solo se dice si llama la atención
+  const cvPart = adapt?.cvElevated ? ' · muy variable estos días' : '';
   const range = `rango ${Math.round(hrv.low)}–${fmt.ms(hrv.high)}`;
   if (hrv.avg7! < hrv.low) return { ...base, state: 'warn', value, detail: `Por debajo de tu ${range}${cvPart}` };
   if (hrv.avg7! > hrv.high) return { ...base, state: 'high', value, detail: `Por encima de tu ${range}${cvPart}` };
@@ -237,11 +239,12 @@ function restingHrSignal(days: DayHealth[]): Signal {
   const delta = rhr.delta!;
   const threshold = rhr.threshold ?? RHR_ALERT_BPM;
   const thText = (Math.round(threshold * 10) / 10).toLocaleString('es-ES');
+  const alertText = delta >= threshold ? `; avisa desde +${thText}` : '';
   return {
     ...base,
     state: delta >= threshold ? 'warn' : 'ok',
     value: `${Math.round(rhr.value!)} ppm`,
-    detail: `${signOf(delta)}${Math.abs(Math.round(delta))} ppm frente a tu habitual (${Math.round(rhr.base!)}; umbral +${thText})`,
+    detail: `${signOf(delta)}${Math.abs(Math.round(delta))} ppm frente a tu habitual (${Math.round(rhr.base!)}${alertText})`,
   };
 }
 
@@ -260,6 +263,21 @@ function respirationSignal(days: DayHealth[]): Signal | undefined {
     value: `${val1} rpm`,
     detail: `${signOf(d)}${Math.abs(d).toLocaleString('es-ES')} rpm frente a tu habitual`,
   };
+}
+
+export interface SleepRange {
+  /** segundos */
+  low: number;
+  high: number;
+}
+
+/** Lo que sueles dormir: media ± 1 DE (mín. 45 min) de los 60 días anteriores a `date`, con 21 noches o más. */
+export function sleepRange(days: DayHealth[], date: string): SleepRange | undefined {
+  const from = addDays(date, -SLEEP_WINDOW);
+  const base = defined(days.filter((d) => d.date >= from && d.date < date).map((d) => d.sleepS));
+  if (base.length < SLEEP_MIN_NIGHTS) return undefined;
+  const spread = Math.max(sd(base), SLEEP_RANGE_SD_FLOOR_S);
+  return { low: mean(base) - spread, high: mean(base) + spread };
 }
 
 /** 0–1 señales fuera de rango: normal; 2: atención; ≥3: alerta. Con menos de 2 señales útiles, calibrando. */

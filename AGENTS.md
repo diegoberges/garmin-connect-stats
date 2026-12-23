@@ -160,7 +160,7 @@ src/
   components/                 # StatCard, ChartCard, DataTable, ActivityTable, Pagination, RangeSelector, FilterGroup,
                               # Collapsible, PageIndex, RelatedLink, YearCalendar, ProfileMenu, RouteMap,
                               # SleepAlertBanner, Trophy, TrophyTip, ConnectPrompt, ErrorState, NotFound, LoadingIndicator,
-                              # FormStatusCard (estado de forma de hoy), Vo2Summary, DecouplingTable, Glossary, NoPetesCallout
+                              # FormStatusCard (estado de forma de hoy), Vo2Summary, DecouplingTable, Glossary, FoldCard
   lib/
     garmin/                   # todo lo que habla con Garmin
       index.ts                # clientFor(locals) y reexportaciones públicas del módulo
@@ -347,6 +347,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - FC en reposo: frente a la mediana de 60 días; alerta con un umbral adaptativo de +3 a +5 ppm según tu
     variabilidad (`rhrAlertThreshold`).
   - Respiración nocturna: frente a la mediana de 30 días; alerta a partir de +1,5 rpm.
+  - Sueño de anoche: frente a lo que sueles dormir (media ± 1 DE de 60 días, DE mínima de 45 min, 21 noches;
+    `sleepRange`). Ámbar solo si la noche es corta **para ti**; el objetivo o la necesidad de Garmin van en gris, como
+    referencia. (Medida contra el objetivo, salía en ámbar una de cada cinco noches y dejaba de avisar.)
   - Sin deuda de sueño, a propósito: con hijos pequeños es una cifra que solo desespera y no se puede corregir. El
     sueño ya entra en la alerta de fatiga, en la disposición y en Recuperación. No la vuelvas a añadir.
   - Estado según las señales fuera de rango: 0–1 normal, 2 atención, 3 posible enfermedad o mala recuperación.
@@ -355,9 +358,10 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     borde de la tarjeta va en ámbar, como la señal (verde junto a "Fuera de rango" se leía contradictorio).
     Una señal fuera va en ámbar con la etiqueta "Fuera de rango" en texto; la VFC por encima del rango, con un
     punto verde hueco ("no suma"). En la interfaz se dice siempre VFC (no HRV) y "Frescura" (no "Forma (TSB)").
-  - Si ninguna señal se sale pero el sueño de anoche baja la disposición (z < −1), el veredicto lo nombra ("En tu
-    rango, pero dormiste poco") y el borde va en ámbar. Solo el sueño: la VFC y la FC en reposo ya tienen su señal con
-    su umbral (nombrarlas con la regla de la disposición daba "salvo FC en reposo" con esa señal "En rango").
+  - Si ninguna otra señal se sale pero el sueño de anoche fue corto para ti, el veredicto lo nombra ("En tu
+    rango, pero dormiste poco") y el borde va en ámbar. Usa la misma regla que
+    su señal, no la de la disposición (que sí se mide contra el objetivo). Lo que resta a la disposición va en gris salvo
+    por debajo de 40, para no repetir la misma noticia en ámbar en cada línea.
   - Bajo "Hoy" se dice de qué noche son los datos ("Noche del mié 25 al jue 26 · te levantaste a las 06:33"); si la
     última noche con datos no es la de hoy, aviso en ámbar de que el reloj no ha sincronizado.
   - Las señales son la lectura principal (`.type-readout`, LED); la disposición va después, también en `.type-readout`, con el
@@ -404,9 +408,11 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 
 - Responde solo "¿estoy mejorando?": el estado de forma de hoy está en Salud (`/salud#forma`), enlazado desde Carga.
 - Orden: **¿Estás mejorando?**, Eficiencia y progreso, Constancia y volumen, Carga y Carrera.
-- Un solo selector de periodo (`?semanas=`, `#periodo`) junto al índice "Ir a": cambia las gráficas de Eficiencia,
-  Carga y Carrera, que lo recuerdan junto a su título ("Periodo: 12 sem · cambiar", enlace al selector). Carga
-  conserva su filtro de actividades. "¿Estás mejorando?" lleva borde de estado (verde, ámbar o gris) y su veredicto en texto.
+- Un solo periodo (`?semanas=`) para las gráficas de Eficiencia, Carga y Carrera, con su selector en cada una de esas
+  secciones: al cambiarlo se vuelve a la sección donde estabas. Carga conserva su filtro de actividades. "¿Estás
+  mejorando?" lleva borde de estado, siempre con el tono de su veredicto (una sola señal: gris).
+- A la vista, Ritmo a tu FC y Predicción; Circuitos, Durabilidad y VO2máx van en `FoldCard` (título y veredicto en una
+  línea, detalle al abrir; un enlace a su `id` la abre).
 - **Nombres**: "Frescura" es forma física − fatiga (TSB, en % de la forma física); "Forma física" es la carga de 42
   días; "Estado de forma" es la tarjeta de hoy. No uses "Forma" a secas para la métrica.
 - **¿Estás mejorando?** (`lib/progress.ts`): cuatro lecturas con enlace a su detalle. Dos cuentan para el veredicto, con
@@ -415,6 +421,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   (±5 %). Veredicto: las dos a favor, "Sí, estás mejorando"; las dos en contra, "Vas a menos"; si no, tendencia de una
   señal, estable o mixto. Los cambios se redondean como se muestran
   antes de clasificarlos.
+  - Una señal solo cuenta con 4 rodajes o más en cada ventana de 6 semanas y el último de hace 28 días o menos
+    (`runEvidence`); si no, "Pocos rodajes" o "Sin rodajes recientes", en gris. Siempre se dice cuántos rodajes y de
+    cuándo es el último. Las ventanas acaban en el último rodaje, como la media de 6 semanas de la gráfica: misma cifra.
 
 - **Cifras de hoy** (el estado de forma de Salud, sus indicadores de carga y la forma física de "¿Estás mejorando?"): siempre con
   todas las actividades del historial y una ventana fija de 365 días más el calentamiento (`todayModel` en `load.ts`).
@@ -443,7 +452,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Eficiencia** (fase 3):
   - Factor de eficiencia (m/min ÷ FC) solo en rodajes comparables: asfalto/cinta, 30–120 min,
     ≤ 15 m/km de desnivel y efecto base/recuperación.
-  - Ritmo a la FC mediana de rodaje: una sola gráfica (cada rodaje y media de 28 días) que expresa el factor de
+  - Ritmo a la FC mediana de rodaje: una sola gráfica (cada rodaje y media de 6 semanas) que expresa el factor de
     eficiencia en min/km; la tabla de "Ver datos" incluye el EF.
   - Desacoplamiento de las últimas 12 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti, sobre el
     tiempo en movimiento): las 4 más recientes a la vista y el resto plegado (`DecouplingTable`).
@@ -453,7 +462,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - El cambio de eficiencia de la tarjeta de ritmo usa el mismo código que "¿Estás mejorando?": peor en ámbar, no rojo.
 - **Carga semanal por tipo y Distribución de intensidad** van plegadas, con una línea visible (cambio de la semana
   pasada frente a la media de 4 y % en baja intensidad); con subida brusca, la línea dice "Pide atención" y el
-  plegable se abre. Los dos filtros de Carga (periodo y actividades) van juntos a la derecha del título.
+  plegable se abre. Los dos selectores de Carga (periodo y actividades) van juntos a la derecha del título.
 - **Carrera**: sin carreras esta semana, una frase ("Sin carreras esta semana. La pasada a estas alturas: …") en vez
   de cuatro cifras a cero. Si todas las marcas de 12 meses son también las históricas, la tabla de Mejores marcas
   quita Histórica y Diferencia y lo dice en una línea ("Todas son récord").
@@ -599,8 +608,9 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - `timeAxis`: eje x de fechas reales (categorías ISO), para que la distancia entre puntos respete el tiempo.
   - `points` en una serie: puntos donde está el dato medido (cada rodaje o carrera) y no en la media que lo suaviza.
   - **Estilo "cuaderno de laboratorio"** (opcional por serie): `highlightLast` en barras pinta la historia en gris y
-    solo la última categoría (hoy, anoche) en su color (sueño y pasos de Salud); `endLabel` en líneas escribe el
-    último valor al final de la línea (VFC y FC en reposo). Se prueba ahí antes de extenderlo. Con `highlightLabels`
+    solo la última categoría (hoy, anoche) en su color (sueño y pasos de Salud); `endLabel` en líneas añade el
+    último valor a la leyenda (VFC y FC en reposo; encima de la línea tapaba los últimos puntos). Se prueba ahí antes de
+    extenderlo. Con `highlightLabels`
     la leyenda explica los dos tonos ("Anoche" / "Noches anteriores"; "Hoy" / "Días anteriores") y deja de alternar
     series (ya no casa una a una).
   - La regularidad del sueño también resalta anoche ("Anoche" / "Noches anteriores").
@@ -661,6 +671,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Foco de teclado**: `:focus-visible` con contorno en `--viz-1` para enlaces, botones y plegables (`global.css`, capa
   base); los botones y selectores con `focus-visible:ring-*` propio lo mantienen.
 - **404**: `pages/404.astro` y la actividad no encontrada usan `NotFound` (código en LED y enlaces a las secciones).
+- **NoPetes** (planificador externo del autor): solo en el menú de Actividades y en el pie, no dentro de las páginas.
 - **Enlaces entre páginas** (`RelatedLink`, texto pequeño con "→"): disposición → estado de forma (en la misma
   página), estado de forma → Carga en Rendimiento y vuelta, Edad física → VO2máx en Rendimiento, minutos de intensidad →
   Actividades, Volumen → Comparador,
@@ -674,7 +685,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Navegación entre páginas**:
   - Fundido con `@view-transition` (desactivado con movimiento reducido).
   - Precarga con Speculation Rules en `Base.astro`: la navegación principal al pasar el ratón y el resto
-    al empezar el clic; nunca `/api`, `/dev` ni enlaces con parámetros (navegan a la URL limpia). Por eso **ninguna petición GET puede cambiar nada**
+    al empezar el clic; nunca `/api`, `/dev`, enlaces con parámetros (navegan a la URL limpia)
+    ni la página actual (al cambiar un filtro se serviría la copia precargada con el filtro anterior). Por eso **ninguna petición GET puede cambiar nada**
     (guardar, borrar…): todo lo que modifica va por POST. La única excepción es el aviso de un solo uso
     (`gcs_flash`), que no se pierde porque ya lo gasta la página que se está viendo antes de precargar otra.
 - **Indicador de carga**: `LoadingIndicator` se muestra al navegar y al enviar formularios. El texto se

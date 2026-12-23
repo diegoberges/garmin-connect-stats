@@ -202,6 +202,13 @@ function legendItems(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Le
   return items;
 }
 
+/** «Media 7 días · 98 ms»: el último valor de las series con `endLabel`, en la leyenda para no tapar los últimos puntos. */
+function withLastValue(spec: ChartSpec, name: string): string {
+  const s = spec.series.find((x) => x.endLabel && x.name === name);
+  const value = s?.data[lastIndex(s.data)];
+  return typeof value === 'number' ? `${name} · ${fmt(spec.format, value)}` : name;
+}
+
 function legendOf(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Options['legend'] {
   const items = legendItems(spec, env, band);
   // Si una serie aporta dos elementos, la leyenda ya no casa uno a uno con las series: no alterna
@@ -213,6 +220,7 @@ function legendOf(spec: ChartSpec, env: ChartEnv, band: Band | undefined): Optio
     horizontalAlign: 'left',
     labels: { colors: env.css('--viz-text') },
     ...(custom ? { customLegendItems: items.map((x) => x.name) } : {}),
+    ...(spec.series.some((x) => x.endLabel) ? { formatter: (name: string) => withLastValue(spec, name) } : {}),
     markers: { size: 6, fillColors: items.map((x) => x.color), shape: items.map((x) => x.shape) },
     onItemClick: { toggleDataSeries: !env.coarse && !custom },
     fontSize: '12px',
@@ -368,34 +376,8 @@ function yAxisOf(spec: ChartSpec, env: ChartEnv): Options['yaxis'] {
   };
 }
 
-/** Valor final escrito junto al último punto de cada serie con `endLabel` (sin marcador propio). */
-function endLabelsOf(spec: ChartSpec, env: ChartEnv) {
-  if (isBarSpec(spec) || spec.timeAxis) return [];
-  return spec.series.flatMap((s, i) => {
-    const at = s.endLabel ? lastIndex(s.data) : -1;
-    const value = at >= 0 ? s.data[at] : null;
-    if (typeof value !== 'number') return [];
-    const color = baseColor(spec, env, i);
-    return [
-      {
-        x: spec.categories[at],
-        y: value,
-        marker: { size: 0 },
-        label: {
-          text: fmt(spec.format, value),
-          borderWidth: 0,
-          offsetY: -2,
-          textAnchor: 'end',
-          style: { color, background: env.css('--viz-surface'), fontSize: '12px', fontWeight: 600 },
-        },
-      },
-    ];
-  });
-}
-
 function annotationsOf(spec: ChartSpec, env: ChartEnv): Options['annotations'] {
-  const points = endLabelsOf(spec, env);
-  if (!spec.reference && !spec.xMarker && !points.length) return undefined;
+  if (!spec.reference && !spec.xMarker) return undefined;
   const label = (text: string) => ({
     text,
     borderWidth: 0,
@@ -412,7 +394,6 @@ function annotationsOf(spec: ChartSpec, env: ChartEnv): Options['annotations'] {
           },
         ]
       : [],
-    points,
     yaxis: !spec.reference
       ? []
       : [

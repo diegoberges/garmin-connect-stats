@@ -61,7 +61,7 @@ function classifyNadir(pctOfNight: number): Pick<NightNadir, 'timing' | 'label' 
     return {
       timing: 'early',
       label: 'Temprano',
-      detail: 'Bajada rápida en la primera mitad de la noche: buena activación parasimpática.',
+      detail: 'Bajada rápida en la primera mitad de la noche: buena recuperación.',
     };
   }
   if (pctOfNight <= 75) {
