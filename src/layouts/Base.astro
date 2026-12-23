@@ -5,7 +5,6 @@ import SpeedInsights from '@vercel/speed-insights/astro';
 import ProfileMenu from '../components/ProfileMenu.astro';
 import LoadingIndicator from '../components/LoadingIndicator.astro';
 import SleepAlertBanner from '../components/SleepAlertBanner.astro';
-import { NOPETES_URL } from '../components/NoPetesCallout.astro';
 // Fuentes de la primera pantalla (solo latín, ~54 KB): se precargan para que lleguen antes de pintar y no se vea
 // primero la del sistema y luego el cambio. Son los mismos archivos que enlaza global.css (Vite los comparte).
 import geistMono from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
@@ -13,6 +12,8 @@ import orbitron700 from '@fontsource/orbitron/files/orbitron-latin-700-normal.wo
 import orbitron900 from '@fontsource/orbitron/files/orbitron-latin-900-normal.woff2?url';
 import vt323 from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
 
+/** Planificador externo de estrategia de carrera (menú de Actividades y pie). */
+const NOPETES_URL = 'https://nopetes.diegoberges.com/';
 const FONTS = [geistMono, orbitron700, orbitron900, vt323];
 
 interface Props {
@@ -88,7 +89,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
       {
         "prefetch": [
           {
-            "where": { "and": [{ "selector_matches": "header nav a" }, { "href_matches": "/*" }] },
+            "where": { "and": [{ "selector_matches": "header nav a:not([aria-current])" }, { "href_matches": "/*" }] },
             "eagerness": "moderate"
           },
           {
@@ -96,7 +97,7 @@ const menuId = (item: NavItem) => `nav-menu-${item.label.toLowerCase()}`;
               "and": [
                 { "href_matches": "/*" },
                 { "not": { "href_matches": ["/api/*", "/dev/*"] } },
-                { "not": { "selector_matches": "[download], [data-no-loading], a[href*='?']" } }
+                { "not": { "selector_matches": "[download], [data-no-loading], a[href*='?'], a[href^='#'], a[aria-current]" } }
               ]
             },
             "eagerness": "conservative"

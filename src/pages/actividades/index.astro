@@ -248,7 +248,7 @@ const speedText = (v?: number) => (v === undefined ? '—' : kind === 'cycling' 
                         'font-semibold text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground',
                     ]}
                   >
-                    <span class="truncate">{menuLabel(key)}</span>
+                    <span class="min-w-0">{menuLabel(key)}</span>
                     <span class="text-xs tabular-nums text-muted-foreground">{n}</span>
                   </a>
                 </li>

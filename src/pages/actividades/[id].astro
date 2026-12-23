@@ -690,7 +690,11 @@ const label = 'type-label';
                   <dt class={label}>{h.label}</dt>
                   <dd class="mt-1 type-kpi">
                     {h.value}
-                    {h.unit && <span class="ml-0.5 text-sm font-normal text-muted-foreground">{h.unit}</span>}
+                    {h.unit && (
+                      <span class="ml-0.5 text-sm font-normal text-muted-foreground max-sm:ml-0 max-sm:block">
+                        {h.unit}
+                      </span>
+                    )}
                   </dd>
                 </div>
               ))}

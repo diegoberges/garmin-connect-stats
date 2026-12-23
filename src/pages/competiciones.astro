@@ -8,7 +8,6 @@
  */
 import Base from '../layouts/Base.astro';
 import RelatedLink from '../components/RelatedLink.astro';
-import NoPetesCallout from '../components/NoPetesCallout.astro';
 import ConnectPrompt from '../components/ConnectPrompt.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FilterGroup from '../components/FilterGroup.astro';
@@ -227,7 +226,7 @@ const blockEfText = (() => {
                 </p>
                 <a
                   href={distHref(cat)}
-                  class="mt-1 inline-block text-xs text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground"
+                  class="mt-1 inline-block text-xs text-muted-foreground pointer-coarse:py-2.5 underline decoration-foreground/30 underline-offset-4 hover:text-foreground"
                   data-no-loading
                 >
                   Ver {p.count === 1 ? 'la competición' : `las ${p.count} competiciones`} de {catLabel(cat)}
@@ -237,8 +236,6 @@ const blockEfText = (() => {
           ))}
         </div>
       )}
-
-      <NoPetesCallout />
 
       {!races ? (
         <p class:list={[card, 'p-5 text-sm text-muted-foreground']}>No se han podido cargar las competiciones.</p>
@@ -327,7 +324,7 @@ const blockEfText = (() => {
                               {/run/.test(r.typeKey) && everything && r.distanceKm >= 1 && (
                                 <a
                                   href={blockHref(r.id)}
-                                  class="basis-full text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                                  class="basis-full text-foreground pointer-coarse:py-2.5 underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
                                   data-no-loading
                                 >
                                   Ver bloque de 12 sem.

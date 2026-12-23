@@ -34,11 +34,11 @@ const { rows, caption, class: className } = Astro.props;
               {d.onsetS !== undefined && (
                 <>
                   {' '}
-                  · drift desde {Math.round(d.onsetS / 60)} min
+                  · deriva desde {Math.round(d.onsetS / 60)} min
                   {d.onsetKm !== undefined ? ` (km ${km(d.onsetKm, 1)})` : ''}
                 </>
               )}
-              {d.onsetS === undefined && d.pct < 5 && ' · sin drift sostenido'}
+              {d.onsetS === undefined && d.pct < 5 && ' · sin deriva sostenida'}
             </span>
           </td>
           <td class:list={['py-2 text-right font-semibold whitespace-nowrap', t.cls]}>

@@ -39,8 +39,8 @@ export interface EfPoint {
   date: string;
   id: number;
   ef: number;
-  /** media móvil de las carreras comparables de los 28 días previos (incluida esta) */
-  avg28?: number;
+  /** media móvil de las carreras comparables de 6 semanas (incluida esta): la misma ventana que «¿Estás mejorando?» */
+  avg42?: number;
 }
 
 export function efTrend(runs: Activity[]): EfPoint[] {
@@ -49,9 +49,9 @@ export function efTrend(runs: Activity[]): EfPoint[] {
     .map((a) => ({ date: a.date, id: a.id, ef: efficiencyFactor(a)! }))
     .sort((a, b) => a.date.localeCompare(b.date));
   return pts.map((p) => {
-    const from = new Date(Date.parse(p.date) - 27 * 86_400_000).toISOString().slice(0, 10);
+    const from = new Date(Date.parse(p.date) - 41 * 86_400_000).toISOString().slice(0, 10);
     const win = pts.filter((q) => q.date >= from && q.date <= p.date);
-    return { ...p, avg28: win.length >= 2 ? win.reduce((s, q) => s + q.ef, 0) / win.length : undefined };
+    return { ...p, avg42: win.length >= 2 ? win.reduce((s, q) => s + q.ef, 0) / win.length : undefined };
   });
 }
 

@@ -90,7 +90,8 @@ const { route, style = 'street', cursor } = Astro.props;
 
     // Con dedo, el mapa no se arrastra hasta tocarlo: así deslizar sobre él mueve la página, no el mapa
     const coarse = matchMedia('(pointer: coarse)').matches;
-    const map = L.map(el, { scrollWheelZoom: false, dragging: !coarse, attributionControl: true });
+    const map = L.map(el, { scrollWheelZoom: false, dragging: !coarse, zoomControl: false });
+    L.control.zoom({ zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(map);
     const t = TILES[el.dataset.style === 'topo' ? 'topo' : 'street'];
     L.tileLayer(t.url, { attribution: t.attribution, maxZoom: t.maxZoom }).addTo(map);
 

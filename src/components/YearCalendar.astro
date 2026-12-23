@@ -65,9 +65,9 @@ function monthLabel(week: { date: string; inYear: boolean }[], index: number): s
 {calYears.length > 0 && (
   <section id="calendario" class:list={[card, 'scroll-mt-4 p-5']} aria-labelledby="calendario-titulo">
     <div class="flex flex-wrap items-baseline justify-between gap-3">
-      <h2 id="calendario-titulo" class="type-card">
+      <h3 id="calendario-titulo" class="type-card">
         Calendario {calYear}
-      </h2>
+      </h3>
       <FilterGroup
         items={calYears.map((y) => ({ href: yearHref(y), label: String(y), active: y === calYear }))}
         label="Año del calendario"

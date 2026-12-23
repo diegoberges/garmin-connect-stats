@@ -53,6 +53,8 @@ function saveAnchor(hash: string) {
 function scrollToId(id: string) {
   const el = document.getElementById(decodeURIComponent(id));
   if (!el) return;
+  // Las tarjetas plegadas (FoldCard) se abren al llegar a ellas
+  if (el instanceof HTMLDetailsElement) el.open = true;
   el.scrollIntoView();
   if (!el.matches('a, button, input, select, textarea, [tabindex]')) el.setAttribute('tabindex', '-1');
   el.focus({ preventScroll: true });
@@ -98,6 +100,10 @@ function onClick(ev: MouseEvent) {
 
 // En window (fase de burbuja): después del indicador de carga y de los que cancelan el clic (menú de perfil)
 window.addEventListener('click', onClick);
+
+// Con el # en la URL (enlace abierto en otra pestaña) el navegador ya baja, pero no abre una tarjeta plegada
+const direct = location.hash.slice(1);
+if (direct && document.getElementById(decodeURIComponent(direct)) instanceof HTMLDetailsElement) scrollToId(direct);
 
 // Ancla pendiente de la navegación anterior: bajar a ella
 try {

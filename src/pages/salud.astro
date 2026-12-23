@@ -42,6 +42,7 @@ import {
   hrvAdaptation,
   hrvTrend,
   rhrTrend,
+  sleepRange,
   stepTarget,
   todayStatus,
   weeklyIntensity,
@@ -204,18 +205,48 @@ function lowPartsText(): string {
 }
 /** "Sueño de anoche" → "sueño de anoche"; las siglas (VFC, FC) se quedan como están */
 const lowerLabel = (l: string) => (/^[A-Z]{2}/.test(l) ? l : l.charAt(0).toLowerCase() + l.slice(1));
+interface HoySignal {
+  label: string;
+  value: string;
+  state: SignalState;
+  detail: string;
+}
+
+const alertT = resolveThresholds(Astro.locals.settings.alert);
+
+function buildSleepSignal(): HoySignal | undefined {
+  if (lastNight?.sleepS === undefined) return undefined;
+  // Como las demás señales, frente a tu propio rango; el objetivo (o la necesidad de Garmin) es solo una referencia
+  const usual = sleepRange(all, lastNight.date);
+  let refPart = '';
+  if (settingsTarget) refPart = ` · objetivo ${String(settingsTarget).replace('.', ',')} h`;
+  else if (lastNight.sleepNeedS) refPart = ` · necesidad Garmin ${hoursMinutes(lastNight.sleepNeedS)}`;
+  let state: SignalState = 'calibrating';
+  let rangePart = 'Calibrando lo que sueles dormir';
+  if (usual) {
+    state = lastNight.sleepS < usual.low ? 'warn' : 'ok';
+    rangePart = `Sueles dormir ${hoursMinutes(usual.low)}–${hoursMinutes(usual.high)}`;
+  }
+  return {
+    label: 'Sueño de anoche',
+    value: hoursMinutes(lastNight.sleepS),
+    state,
+    detail: `${rangePart}${refPart}`,
+  };
+}
+const sleepSignal = buildSleepSignal();
+const hoySignals: HoySignal[] = sleepSignal ? [...status.signals, sleepSignal] : status.signals;
+
 const offSignal = status.signals.find((x) => x.state === 'warn');
 // Con una sola señal fuera, el estado sigue siendo normal, pero se dice cuál: "ninguna" sería falso.
-// Si ninguna señal se sale pero el sueño de anoche baja la disposición, el veredicto lo nombra
+// Si ninguna señal se sale pero anoche dormiste poco para ti, el veredicto lo nombra
 // y el borde va en ámbar: «Todo dentro de tu rango» en verde junto a «baja por sueño» se leía contradictorio.
 function lowVerdict(allInRange: boolean) {
-  // Solo el sueño: la VFC y la FC en reposo ya tienen su señal (con su umbral), y nombrarlas aquí con la regla de la
-  // disposición (z < −1) daba «salvo FC en reposo» con la señal de FC en reposo «En rango»
-  const sleep = lowParts.find((x) => x.key === 'sleep');
-  if (!allInRange || !sleep) return STATE_TEXT[status.state];
+  // Solo si la noche fue corta para ti (la misma regla que su señal), no por quedar bajo el objetivo
+  if (!allInRange || sleepSignal?.state !== 'warn') return STATE_TEXT[status.state];
   return {
     title: 'En tu rango, pero dormiste poco',
-    text: 'Las señales de varios días están en tu rango; la noche corta resta a la disposición de hoy. Si se repite, conviene un día más suave.',
+    text: 'Las señales de varios días están en tu rango; la de anoche fue corta para lo que sueles dormir. Si se repite, conviene un día más suave.',
     tone: 'warn' as const,
   };
 }
@@ -240,36 +271,6 @@ const PART_VALUE: Record<string, (v: number) => string> = {
   },
 };
 const zText = (z: number) => `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1).replace('.', ',')} DE`;
-
-interface HoySignal {
-  label: string;
-  value: string;
-  state: SignalState;
-  detail: string;
-}
-
-const alertT = resolveThresholds(Astro.locals.settings.alert);
-
-function buildSleepSignal(): HoySignal | undefined {
-  if (lastNight?.sleepS === undefined) return undefined;
-  const sleepWarn = lowParts.some((p) => p.key === 'sleep') || lastNight.sleepS < alertT.lastNightH * 3600;
-  let refPart = `umbral alerta ${String(alertT.lastNightH).replace('.', ',')} h`;
-  if (settingsTarget) refPart = `objetivo ${String(settingsTarget).replace('.', ',')} h`;
-  else if (lastNight.sleepNeedS) refPart = `necesidad Garmin ${hoursMinutes(lastNight.sleepNeedS)}`;
-  let effPart = '';
-  if (lastNight.sleepS > 0 && lastNight.awakeS !== undefined) {
-    const eff = Math.round((lastNight.sleepS / (lastNight.sleepS + lastNight.awakeS)) * 100);
-    effPart = ` · eficiencia ${eff} %`;
-  }
-  return {
-    label: 'Sueño de anoche',
-    value: hoursMinutes(lastNight.sleepS),
-    state: sleepWarn ? 'warn' : 'ok',
-    detail: `${refPart}${effPart}`,
-  };
-}
-const sleepSignal = buildSleepSignal();
-const hoySignals: HoySignal[] = sleepSignal ? [...status.signals, sleepSignal] : status.signals;
 
 // ---------- Histórico de la alerta de fatiga por sueño ----------
 const alerts = alertHistory(all, addDays(today, -(VIEW_DAYS - 1)), today, alertT).reverse();
@@ -335,7 +336,7 @@ const sleepSpec: ChartSpec = {
   series: sleepSeries,
   stacked: true,
   format: 'hm',
-  reference: avgNeed ? { value: Math.round(avgNeed), label: 'Necesidad' } : undefined,
+  reference: avgNeed ? { value: Math.round(avgNeed), label: 'Necesidad media' } : undefined,
 };
 const levelText = (a?: SleepFatigueAlert) => (a ? (a.level === 'high' ? 'Alto' : 'Aviso') : '—');
 const sleepTable = {
@@ -705,7 +706,8 @@ const TONE = {
           <div class="lg:col-start-1 lg:row-start-2">
             <p class="text-sm text-muted-foreground">{state.text}</p>
             <p class="mt-3 text-xs text-muted-foreground">
-              Cada señal se compara con tu propio rango de los últimos 1–2 meses, no con valores de referencia.
+              Cada señal se compara con tu propio rango de los últimos 1–2 meses, no con valores de referencia. El
+              objetivo de sueño solo se muestra.
             </p>
           </div>
           <div class="space-y-4 max-lg:row-start-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
@@ -725,9 +727,8 @@ const TONE = {
                       </p>
                       <p class="type-readout whitespace-nowrap">{s.value}</p>
                     </div>
-                    <p class:list={['text-xs', s.state === 'warn' ? 'text-amber-300' : 'text-muted-foreground']}>
-                      {s.detail}
-                    </p>
+                    {/* En gris aunque se salga: el punto y la etiqueta ya van en ámbar */}
+                    <p class="text-xs text-muted-foreground">{s.detail}</p>
                   </div>
                 </li>
               ))}
@@ -747,7 +748,11 @@ const TONE = {
                     atención» a la vez) */}
                 <p class="text-sm font-medium">
                   {readinessLabel(ready.score)}
-                  {lowParts.length > 0 && <span class="text-amber-300">{lowPartsText()}</span>}
+                  {lowParts.length > 0 && (
+                    <span class:list={[ready.score < 40 ? 'text-amber-300' : 'font-normal text-muted-foreground']}>
+                      {lowPartsText()}
+                    </span>
+                  )}
                 </p>
                 <Collapsible summary="Desglose y cómo se calcula" class="mt-2">
                   <ul class="space-y-0.5 text-xs">
@@ -756,7 +761,7 @@ const TONE = {
                         <span>
                           {part.label} · {PART_VALUE[part.key](part.value)}
                         </span>
-                        <span class:list={[part.z < -1 ? 'font-medium text-amber-300' : 'text-muted-foreground']}>
+                        <span class:list={[part.z < -1 ? 'font-medium text-foreground' : 'text-muted-foreground']}>
                           {part.z >= 0 ? '↑' : '↓'} {zText(part.z)}
                         </span>
                       </li>
@@ -989,7 +994,7 @@ const TONE = {
               <dl class="mt-3 grid grid-cols-2 gap-3 text-sm lg:grid-cols-1">
                 {nightProfile.nadir && (
                   <div>
-                    <dt class="type-label">Nadir de FC</dt>
+                    <dt class="type-label">FC más baja</dt>
                     <dd class="type-value whitespace-nowrap">
                       {nightProfile.nadir.bpm} ppm · {nightProfile.nadir.timeLabel}
                     </dd>
@@ -1049,8 +1054,8 @@ const TONE = {
               )}
               <Collapsible summary="Cómo se calcula" class="mt-1">
                 <p class="max-w-prose text-xs text-muted-foreground">
-                  El nadir es el bloque de 15 min con la FC más baja durante la ventana de sueño. Que aparezca en la
-                  primera mitad o tercio medio suele indicar buena recuperación parasimpática; un nadir tardío puede
+                  La FC más baja (nadir) es la del bloque de 15 min con menos pulsaciones mientras duermes. Que llegue
+                  en la primera mitad o en el tercio medio suele indicar buena recuperación; si llega tarde, puede
                   deberse a cena pesada, alcohol, entreno tardío o estrés agudo. Orientativo.
                 </p>
               </Collapsible>

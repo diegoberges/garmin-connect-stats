@@ -220,7 +220,7 @@ describe('estilo «cuaderno de laboratorio»', () => {
     expect(o.legend?.onItemClick?.toggleDataSeries).toBe(false);
   });
 
-  it('endLabel: el último valor escrito al final de la línea; nada sin el flag', () => {
+  it('endLabel: el último valor en la leyenda; nada sin el flag', () => {
     const spec: ChartSpec = {
       type: 'line',
       categories: cats(3),
@@ -230,11 +230,11 @@ describe('estilo «cuaderno de laboratorio»', () => {
       ],
       format: 'ms',
     };
-    const points = buildOptions(spec, env).annotations?.points ?? [];
-    expect(points).toHaveLength(1);
-    expect(points[0].x).toBe('d1');
-    expect(points[0].y).toBe(52);
-    expect(points[0].label?.text).toBe(fmt('ms', 52));
-    expect(buildOptions({ ...spec, series: [spec.series[1]] }, env).annotations).toBeUndefined();
+    const legend = buildOptions(spec, env).legend;
+    const opts = { seriesIndex: 0, w: { config: {}, globals: {} } } as never;
+    expect(legend?.formatter?.('Media', opts)).toBe(`Media · ${fmt('ms', 52)}`);
+    expect(legend?.formatter?.('Cada noche', opts)).toBe('Cada noche');
+    expect(buildOptions(spec, env).annotations).toBeUndefined();
+    expect(buildOptions({ ...spec, series: [spec.series[1]] }, env).legend?.formatter).toBeUndefined();
   });
 });

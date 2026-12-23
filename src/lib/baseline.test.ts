@@ -8,6 +8,7 @@ import {
   RHR_MIN_ALERT_BPM,
   rhrAlertThreshold,
   rhrTrend,
+  sleepRange,
   todayStatus,
   weeklyIntensity,
 } from './baseline';
@@ -79,6 +80,42 @@ describe('deltaTrend', () => {
     const last = deltaTrend(days, (d) => d.restingHr, 60).at(-1)!;
     expect(last.base).toBe(50);
     expect(last.delta).toBe(7);
+  });
+});
+
+describe('sleepRange', () => {
+  it('media ± 1 DE de los 60 días previos, con un suelo de 45 min', () => {
+    const r = sleepRange(
+      series(61, () => ({ sleepS: 7 * 3600 })),
+      '2026-11-22',
+    )!;
+    expect(r.low).toBe(7 * 3600 - 45 * 60);
+    expect(r.high).toBe(7 * 3600 + 45 * 60);
+    const wide = sleepRange(
+      series(61, (i) => ({ sleepS: (i % 2 ? 5 : 9) * 3600 })),
+      '2026-11-22',
+    )!;
+    expect(wide.low / 3600).toBeCloseTo(5, 1);
+  });
+
+  it('no cuenta la propia noche y calibra con menos de 21', () => {
+    const r = sleepRange(
+      series(61, (i) => ({ sleepS: i === 60 ? 3600 : 7 * 3600 })),
+      '2026-11-22',
+    )!;
+    expect(r.low).toBe(7 * 3600 - 45 * 60);
+    expect(
+      sleepRange(
+        series(21, () => ({ sleepS: 7 * 3600 })),
+        '2026-11-22',
+      ),
+    ).toBeUndefined();
+    expect(
+      sleepRange(
+        series(22, () => ({ sleepS: 7 * 3600 })),
+        '2026-11-22',
+      ),
+    ).toBeDefined();
   });
 });
 
