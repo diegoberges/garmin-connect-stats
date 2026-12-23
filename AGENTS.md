@@ -33,7 +33,7 @@ Documentos de referencia en el repo:
 | **Leaflet** + **OpenStreetMap / OpenTopoMap**              | Mapa del recorrido                                             |
 | **openapi-fetch** + **openapi-typescript**                 | Cliente tipado generado desde la spec OpenAPI de Garmin        |
 | **@garmin/fitsdk** + **fflate**                            | Descomprimir y decodificar el archivo `.FIT` de cada actividad |
-| **@vercel/analytics**                                      | Analítica web (`<Analytics />` en el layout)                   |
+| **@vercel/analytics** y **@vercel/speed-insights**         | Analítica web y métricas de rendimiento (en el layout)         |
 | **TypeScript 6**, **Vitest 5**, **Biome 2**                | Tipos, tests, formato y lint                                   |
 
 Sin base de datos: todo se pide en directo a la API, con cachés en memoria.
@@ -160,7 +160,7 @@ src/
   components/                 # StatCard, ChartCard, DataTable, ActivityTable, Pagination, RangeSelector, FilterGroup,
                               # Collapsible, PageIndex, RelatedLink, YearCalendar, ProfileMenu, RouteMap,
                               # SleepAlertBanner, Trophy, TrophyTip, ConnectPrompt, ErrorState, NotFound, LoadingIndicator,
-                              # FormStatusCard (estado de forma de hoy), Vo2Summary, DecouplingTable
+                              # FormStatusCard (estado de forma de hoy), Vo2Summary, DecouplingTable, Glossary, NoPetesCallout
   lib/
     garmin/                   # todo lo que habla con Garmin
       index.ts                # clientFor(locals) y reexportaciones públicas del módulo
@@ -190,9 +190,15 @@ src/
     progression.ts            # VO2máx estimado por sesión, pronósticos en el tiempo, VDOT de carrera vs forma
     consistency.ts            # número de Eddington, rachas y calendario anual
     progress.ts               # Rendimiento: "¿Estás mejorando?" (direcciones, marcas del año y veredicto)
-    data-quality.ts           # avisos de calidad de datos (duplicadas, sin FC, GPS, FC imposible)
+    data-quality.ts           # avisos de calidad de datos (duplicadas, GPS, FC imposible)
     activity-analysis.ts      # zonas de ritmo de Daniels por fecha y actividades en la misma ruta
     rr.ts                     # VFC intra-sesión con los intervalos RR del FIT
+    intervals.ts              # series e intervalos a partir de las vueltas del FIT
+    night-profile.ts          # perfil de anoche: FC y VFC cada 15 min y nadir
+    sedentary.ts              # sedentarismo frente a actividad moderada-vigorosa
+    routes.ts                 # circuitos de control: rutas frecuentes a FC fija
+    race-readiness.ts         # predicción ajustada por volumen y preparación por distancia
+    race-block.ts             # las 12 semanas previas a una competición
     weight.ts                 # peso con media de 7 días
     long-term.ts              # regularidad del sueño, medias semanales a 12 meses e IMC
     vo2-norms.ts              # percentiles de VO2máx (FRIEND 2015)
@@ -338,7 +344,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 
 - **Hoy**: cada señal se compara con el **propio rango del usuario**, no con valores absolutos.
   - HRV: media de 7 días de ln(HRV) frente a una banda de 60 días (μ ± 0,75σ). Hacen falta 21 noches.
-  - FC en reposo: frente a la mediana de 60 días; alerta a partir de +5 ppm.
+  - FC en reposo: frente a la mediana de 60 días; alerta con un umbral adaptativo de +3 a +5 ppm según tu
+    variabilidad (`rhrAlertThreshold`).
   - Respiración nocturna: frente a la mediana de 30 días; alerta a partir de +1,5 rpm.
   - Sin deuda de sueño, a propósito: con hijos pequeños es una cifra que solo desespera y no se puede corregir. El
     sueño ya entra en la alerta de fatiga, en la disposición y en Recuperación. No la vuelvas a añadir.
@@ -353,7 +360,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     su umbral (nombrarlas con la regla de la disposición daba "salvo FC en reposo" con esa señal "En rango").
   - Bajo "Hoy" se dice de qué noche son los datos ("Noche del mié 25 al jue 26 · te levantaste a las 06:33"); si la
     última noche con datos no es la de hoy, aviso en ámbar de que el reloj no ha sincronizado.
-  - Las señales son la lectura principal (`.type-readout`, LED); la disposición va después, a tamaño de valor, con el
+  - Las señales son la lectura principal (`.type-readout`, LED); la disposición va después, también en `.type-readout`, con el
     desglose plegado y un solo mensaje: "Como tu día normal: sueño de anoche (6 h 24 min) resta, pero lo compensa el
     resto" (fuera de 40–64, "…; le resta …"). La frescura del desglose y del aviso de sueño va en % (como en la tarjeta).
   - En móvil: veredicto, señales y, al final, la explicación; en escritorio, veredicto y explicación a la izquierda.
@@ -365,14 +372,15 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   (`zoneWithTrend`); en móvil va en su línea bajo las tres cifras. "Cómo se calcula", al final (en móvil, las cifras primero).
   Si falla la salud diaria, Salud muestra el error ("No se ha podido cargar tu salud diaria") y debajo esta tarjeta. Sale de `formStatus` (`lib/form-status.ts`) con todo el historial (`getAllActivities`, memo de 6 h).
 - **Recuperación**, en este orden: horas de sueño y alertas de fatiga (30 días), regularidad del sueño, y VFC y FC
-  en reposo con banda de rango normal. Estas dos llevan un selector "30 días | 12 meses" (`FilterGroup` en el hueco
-  `controls` de `ChartCard`, por enlace `?vfc=12m` / `?fc=12m` con ancla a la tarjeta); el de 12 meses solo aparece con
+  en reposo con banda de rango normal. Sueño, VFC y FC en reposo (y, en Vida sana, intensidad y pasos) llevan un selector
+  "30 días | 12 meses" (`FilterGroup`, por enlace `?sueno=`, `?vfc=`, `?fc=`, `?intensidad=` o `?pasos=12m` con ancla a la tarjeta); el de 12 meses solo aparece con
   8 semanas de datos o más.
   En la vista de 12 meses la referencia es "tu rango del año" (media ± 1 DE de las medias semanales, `yearRange` en
   `long-term.ts`) y las semanas llevan año ("1 dic 2025").
   - Regularidad del sueño: hora media de acostarse y de levantarse ± su desviación típica (< 30 min regular,
-    30–60 algo irregular, > 60 irregular) y jet lag social (punto medio del sueño de las noches que acaban en
-    sábado o domingo frente a las laborables; > 1 h, a vigilar). Gráfica `rangeBar` con formato `clock`.
+    30–60 algo irregular, > 60 irregular) y jet lag social corregido por sueño (SJLsc, `long-term.ts`): noches que
+    acaban en sábado o domingo frente a las laborables; si el fin de semana duermes más, compara la hora de acostarse en
+    vez del punto medio (> 1 h, a vigilar). Gráfica `rangeBar` con formato `clock`.
 - **Vida sana**:
   - Edad física con sus palancas (la cifra a la izquierda y las palancas a la derecha, "19,8 · meta 75") y enlace al
     VO2máx, que está en Rendimiento. Debajo se aclara que son los valores de Garmin, no los de hoy (la FC en reposo
@@ -383,13 +391,14 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   - Pasos frente a una meta por edad.
   - Peso con la media de 7 días (si hay pesajes en Garmin; sin captura real para comprobar unidades) e IMC
     con la altura del perfil (Garmin no la da) o, sin ella, el IMC que usa Garmin para la edad física.
-  - (FC en reposo y VFC a 12 meses: ahora en Recuperación, en la vista "12 meses" de su tarjeta.) Medias semanales
+  - FC en reposo y VFC a 12 meses van en Recuperación, en la vista "12 meses" de su tarjeta: medias semanales
     (la VFC, geométrica) y cambio del primer al último trimestre; se piden solo resúmenes y VFC (`getHeartHistory`,
     memo de 6 h).
 - **Contexto** (evidencia limitada): Body Battery, estrés (se muestra como "activación fisiológica") y fases del sueño.
 
 - **Disposición** (en la tarjeta Hoy): 0–100, 50 = tu día normal. z de VFC (35 %), FC en reposo (25 %),
-  sueño de anoche frente al objetivo del perfil o, sin él, la necesidad de Garmin (25 %) y frescura TSB (15 %, la del estado de forma), cada una limitada a ±3; orientativa.
+  sueño de anoche frente al objetivo del perfil o, sin él, la necesidad de Garmin (25 %) y frescura TSB (15 %, la del estado de forma; puntúa por zonas, `tsbScore`).
+  Las z se limitan a ±3 y la de VFC suma como mucho +1 (`HRV_Z_POS_CAP`); orientativa.
 
 ### Rendimiento (`/rendimiento`)
 
@@ -397,13 +406,14 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - Orden: **¿Estás mejorando?**, Eficiencia y progreso, Constancia y volumen, Carga y Carrera.
 - Un solo selector de periodo (`?semanas=`, `#periodo`) junto al índice "Ir a": cambia las gráficas de Eficiencia,
   Carga y Carrera, que lo recuerdan junto a su título ("Periodo: 12 sem · cambiar", enlace al selector). Carga
-  conserva su filtro de actividades. "¿Estás mejorando?" va sin borde de estado (su veredicto va en texto).
+  conserva su filtro de actividades. "¿Estás mejorando?" lleva borde de estado (verde, ámbar o gris) y su veredicto en texto.
 - **Nombres**: "Frescura" es forma física − fatiga (TSB, en % de la forma física); "Forma física" es la carga de 42
   días; "Estado de forma" es la tarjeta de hoy. No uses "Forma" a secas para la métrica.
-- **¿Estás mejorando?** (`lib/progress.ts`): cuatro lecturas frente a hace 6 semanas, cada una con flecha, palabra y
-  enlace a su detalle: ritmo a la FC habitual de rodaje (±1 % estable), VO2máx estimado (±0,5), marcas de los últimos
-  12 meses que igualan o mejoran el histórico, y forma física (±5 %). Veredicto: 2 o más a favor y ninguna en contra,
-  "Sí, estás mejorando"; al revés, "Vas a menos"; si no, estable o mixto. Los cambios se redondean como se muestran
+- **¿Estás mejorando?** (`lib/progress.ts`): cuatro lecturas con enlace a su detalle. Dos cuentan para el veredicto, con
+  flecha y palabra frente a hace 6 semanas: ritmo a la FC habitual de rodaje (±1 % estable) y VO2máx estimado (±0,5). Las
+  otras dos son contexto y no cuentan: marcas de los últimos 12 meses que igualan o mejoran el histórico, y forma física
+  (±5 %). Veredicto: las dos a favor, "Sí, estás mejorando"; las dos en contra, "Vas a menos"; si no, tendencia de una
+  señal, estable o mixto. Los cambios se redondean como se muestran
   antes de clasificarlos.
 
 - **Cifras de hoy** (el estado de forma de Salud, sus indicadores de carga y la forma física de "¿Estás mejorando?"): siempre con
@@ -412,11 +422,11 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
   se usa lo del periodo. (Con `GARMIN_FIXTURES=1` el historial completo es escaso, así que esas cifras salen más bajas.)
 - **Carga**:
   - **Una sola métrica**: TRIMP de Banister por sesión, `min × HRr × 0,64 × e^(1,92 × HRr)` (mujeres:
-    0,86 y 1,67), con la FC en reposo y máxima de las zonas generales de Garmin (si faltan, estimadas y
+    0,86 y 1,67), integrado por zonas de FC si cubren al menos la mitad del tiempo y, si no, con la FC media, con la FC en reposo y máxima de las zonas generales de Garmin (si faltan, estimadas y
     se avisa). No se mezcla con la carga de Garmin ni con otras escalas. Sin FC, la sesión no suma.
   - Filtro `?carga=` (todas, sin caminatas, solo carrera) para la carga; los días de fuerza se cuentan siempre.
   - Ratio agudo:crónico (fatiga / forma física; < 0,8 baja, 0,8–1,3 óptima, > 1,5 riesgo), rampa de la
-    forma física en 7 días (> 5 vigilar, > 8 alerta) y monotonía y strain de Foster de 7 días. En la tarjeta de
+    forma física en 7 días (`RAMP_WATCH`: > 8 vigilar; `RAMP_ALERT`: > 13 alerta; en escala TRIMP) y monotonía y strain de Foster de 7 días. En la tarjeta de
     estado (en Salud) solo se ven frescura, forma física y fatiga; el resto va en "Más indicadores de carga" y, si alguno pide
     atención, se avisa fuera del plegable. El ratio en el tiempo va plegado en la tarjeta de forma física.
   - Forma física (media exponencial de 42 días), fatiga (7 días) y frescura en % de la forma física, con zonas
@@ -435,10 +445,11 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
     ≤ 15 m/km de desnivel y efecto base/recuperación.
   - Ritmo a la FC mediana de rodaje: una sola gráfica (cada rodaje y media de 28 días) que expresa el factor de
     eficiencia en min/km; la tabla de "Ver datos" incluye el EF.
-  - Desacoplamiento de las últimas 8 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti, sobre el
+  - Desacoplamiento de las últimas 12 tiradas de 60 minutos o más (FIT, ritmo ajustado por pendiente de Minetti, sobre el
     tiempo en movimiento): las 4 más recientes a la vista y el resto plegado (`DecouplingTable`).
-  - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas. Una sola predicción a la vista (la de tus
-    marcas); la del VO2máx estimado va plegada en "Otra estimación".
+  - Predicción con VDOT de Daniels, velocidad crítica y curva de marcas. A la vista, la predicción de tus
+    marcas y la ajustada por volumen semanal (`race-readiness.ts`); la del VO2máx estimado va plegada en "Contraste por
+    VO2máx, metodología y curva de marcas".
   - El cambio de eficiencia de la tarjeta de ritmo usa el mismo código que "¿Estás mejorando?": peor en ámbar, no rojo.
 - **Carga semanal por tipo y Distribución de intensidad** van plegadas, con una línea visible (cambio de la semana
   pasada frente a la media de 4 y % en baja intensidad); con subida brusca, la línea dice "Pide atención" y el
@@ -446,12 +457,14 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Carrera**: sin carreras esta semana, una frase ("Sin carreras esta semana. La pasada a estas alturas: …") en vez
   de cuatro cifras a cero. Si todas las marcas de 12 meses son también las históricas, la tabla de Mejores marcas
   quita Histórica y Diferencia y lo dice en una línea ("Todas son récord").
-- **Glosario** al final de Rendimiento ("Siglas y términos de esta página", `GLOSSARY`).
+- **Glosario** al final de la página ("Siglas y términos de esta página"): componente `Glossary`, que también usan Salud,
+  Competiciones y el detalle de actividad; los términos se definen en `TERMS`.
 - **Progresión**:
   - Una sola tarjeta de VO2máx (`#vo2`): arriba el de Garmin con su cambio en el periodo y el percentil por sexo y
     edad (`Vo2Summary`, FRIEND 2015; el sexo se guarda en el perfil y la edad sale de la Edad física), y en la gráfica
-    el de Garmin con su margen de ±5 % y el estimado por carrera (coste de Daniels del ritmo / %VO2máx de la FC según
-    Swain), solo asfalto o cinta, 20–150 min, ≤ 15 m/km y FC entre el 65 y el 95 % de la máxima, con su media de 28
+    el de Garmin con su margen de ±5 % y el estimado por carrera (coste de Daniels del ritmo / %VO2 de reserva según
+    Swain y Leutholtz), solo asfalto o cinta, 20–150 min, ≤ 15 m/km, sin sesiones anaeróbicas y con la FC entre el 55 y el
+    92 % de la reserva (sin FC en reposo, entre el 65 y el 95 % de la máxima), con su media de 28
     días. El estimado es el que usan "¿Estás mejorando?", el pronóstico y la forma de Competiciones, así que es la
     cifra grande de la tarjeta ("Estimado por carrera · tu cifra", con su percentil); el de Garmin va debajo como
     referencia. La predicción dice por qué el VDOT de tus marcas sale más bajo que el estimado.
@@ -617,8 +630,8 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 - **Móvil** (se comprueba a 390 px; a 320 px aún se permite algún desplazamiento lateral dentro de una tabla):
   - Tablas: oculta las columnas secundarias por debajo de `sm` y pasa lo accesorio (fecha, tipo, variación,
     tiempo) a una segunda línea bajo la cifra principal, para no obligar a desplazarse de lado.
-  - Barra superior en dos filas: perfil arriba, secciones a todo el ancho debajo (el desplegable dice
-    siempre "Actividades"). `scroll-padding-top` en `html` evita que tape los títulos al saltar a un ancla.
+  - Barra superior en una sola fila, como en escritorio: perfil a la izquierda y secciones a la derecha (el
+    desplegable dice siempre "Actividades"). `scroll-padding-top` en `html` evita que tape los títulos al saltar a un ancla.
   - Páginas largas (Salud, Rendimiento): índice "Ir a" bajo el título (`PageIndex`), en móvil en una sola línea que se
     desplaza de lado y se desvanece en el borde derecho (pista de que sigue).
   - `StatCard` pinta pequeñas las unidades que van dentro del valor ("68 h 45 min").
@@ -710,8 +723,7 @@ Los criterios y su evidencia están en el informe `reports/Métricas de salud y 
 ## Pendiente (hoja de ruta)
 
 - **Salud**:
-  - etiquetas manuales (alcohol, viaje, enfermo, lesión) que excluyan esos días de las líneas base y tendencias;
-  - sedentarismo.
+  - etiquetas manuales (alcohol, viaje, enfermo, lesión) que excluyan esos días de las líneas base y tendencias.
 - **Rendimiento**:
   - curva de mejores marcas desde las series del FIT (400 m … 21K; 90 días, año e histórico): hoy sale de los
     `fastestSplit_*` de Garmin (1 km a maratón, 12 meses frente al histórico);
