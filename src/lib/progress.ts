@@ -32,7 +32,7 @@ export interface RunEvidence {
 export function runEvidence(dates: string[], today: string): RunEvidence {
   const last = dates
     .filter((d) => d <= today)
-    .toSorted()
+    .toSorted((a, b) => a.localeCompare(b))
     .at(-1);
   if (!last) return { recent: 0, previous: 0, state: 'few' };
   const mid = addDays(last, -TREND_WINDOW_DAYS);

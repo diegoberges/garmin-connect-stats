@@ -239,11 +239,12 @@ function restingHrSignal(days: DayHealth[]): Signal {
   const delta = rhr.delta!;
   const threshold = rhr.threshold ?? RHR_ALERT_BPM;
   const thText = (Math.round(threshold * 10) / 10).toLocaleString('es-ES');
+  const alertText = delta >= threshold ? `; avisa desde +${thText}` : '';
   return {
     ...base,
     state: delta >= threshold ? 'warn' : 'ok',
     value: `${Math.round(rhr.value!)} ppm`,
-    detail: `${signOf(delta)}${Math.abs(Math.round(delta))} ppm frente a tu habitual (${Math.round(rhr.base!)}${delta >= threshold ? `; avisa desde +${thText}` : ''})`,
+    detail: `${signOf(delta)}${Math.abs(Math.round(delta))} ppm frente a tu habitual (${Math.round(rhr.base!)}${alertText})`,
   };
 }
 
